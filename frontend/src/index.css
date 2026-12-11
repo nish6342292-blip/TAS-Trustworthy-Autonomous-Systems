@@ -1,0 +1,36 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  font-family: 'IBM Plex Sans', system-ui, sans-serif;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: #0a0e17;
+  color: #e2e8f0;
+}
+
+code, .mono {
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+}
+
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: #0f1520; }
+::-webkit-scrollbar-thumb { background: #1a2336; border-radius: 4px; }
+
+.card {
+  @apply bg-navy-800 border border-slate-800 rounded-xl p-5;
+}
+
+.badge {
+  @apply inline-flex items-center px-2 py-0.5 rounded text-xs font-medium;
+}
+
+.badge-green { @apply bg-emerald-500/15 text-emerald-400; }
+.badge-amber { @apply bg-amber-500/15 text-amber-400; }
+.badge-red { @apply bg-red-500/15 text-red-400; }
+.badge-cyan { @apply bg-cyan-500/15 text-cyan-400; }
+.badge-slate { @apply bg-slate-500/15 text-slate-400; }
