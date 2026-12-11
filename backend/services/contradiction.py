@@ -59,7 +59,7 @@ def detect_contradictions(claims: list[dict[str, Any]]) -> list[ContradictionRes
                 100, evidence))
             continue
         da, db = _DATE.findall(ta), _DATE.findall(tb)
-        state_a = set(re.findall(r"\\b(closed|open|reopened|operational|failed|succeeded|approved|rejected)\\b", ta))
+        state_a = set(re.findall(r"\b(closed|open|reopened|operational|failed|succeeded|approved|rejected)\b", ta))
         state_b = set(re.findall(r"\\b(closed|open|reopened|operational|failed|succeeded|approved|rejected)\\b", tb))
         opposing = bool(state_a and state_b and state_a != state_b)
         if shared and da and db and da[0] != db[0]:
