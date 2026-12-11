@@ -59,13 +59,20 @@ def detect_contradictions(claims: list[dict[str, Any]]) -> list[ContradictionRes
                 100, evidence))
             continue
         da, db = _DATE.findall(ta), _DATE.findall(tb)
-        if overlap >= 0.35 and da and db and da[0] != db[0]:
+        state_a = set(re.findall(r"\\b(closed|open|reopened|operational|failed|succeeded|approved|rejected)\\b", ta))
+        state_b = set(re.findall(r"\\b(closed|open|reopened|operational|failed|succeeded|approved|rejected)\\b", tb))
+        opposing = bool(state_a and state_b and state_a != state_b)
+        if shared and da and db and da[0] != db[0]:
             results.append(ContradictionResult(aid, bid, "temporal",
                 f"The claims share subject wording but cite different dates ({da[0]} vs {db[0]}). Verify whether this is a timeline change or a factual conflict.",
                 75, evidence))
             continue
         na, nb = bool(_NEGATION.search(ta)), bool(_NEGATION.search(tb))
-        if overlap >= 0.35 and na != nb:
+        if shared and opposing and (overlap >= 0.20 or len(shared) >= 1):
+            results.append(ContradictionResult(aid, bid, "direct",
+                "The claims refer to overlapping subject matter but report different operational states. Preserve both sources and request contextual review.",
+                min(90, 60 + int(overlap * 30)), evidence))
+        elif overlap >= 0.35 and na != nb:
             results.append(ContradictionResult(aid, bid, "direct",
                 "The claims share substantial wording but differ in polarity or state terms. Human review is required before treating either as correct.",
                 min(90, 55 + int(overlap * 35)), evidence))
