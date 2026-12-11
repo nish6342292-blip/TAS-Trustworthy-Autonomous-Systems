@@ -3,14 +3,15 @@ import { useParams, Link } from 'react-router-dom'
 import {
   ReactFlow, Background, Controls, MiniMap,
   useNodesState, useEdgesState, MarkerType,
+  type Node, type Edge,
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import { api } from '../services/api'
 
 export default function ContradictionGraph() {
   const { id } = useParams<{ id: string }>()
-  const [nodes, setNodes, onNodesChange] = useNodesState([])
-  const [edges, setEdges, onEdgesChange] = useEdgesState([])
+  const [nodes, setNodes, onNodesChange] = useNodesState<Node>([])
+  const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([])
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
