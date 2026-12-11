@@ -14,7 +14,7 @@ def run_pipeline(title: str, description: str, evidence_records: list[dict[str, 
         content = str(item.get("content", "")).strip()
         if not content:
             continue
-        sentence = next((s.strip() for s in content.replace("\\n", " ").split(".") if s.strip()), content[:500])
+        sentence = next((s.strip() for s in content.replace("\n", " ").split(".") if s.strip()), content[:500])
         claims.append({"id": f"claim_{index}", "text": sentence[:2000],
                        "source_ref": item.get("source_ref", ""), "confidence": 50,
                        "support_ids": [item["id"]] if item.get("id") else [],
