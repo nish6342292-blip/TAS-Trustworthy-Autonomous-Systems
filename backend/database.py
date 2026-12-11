@@ -5,8 +5,18 @@ from backend.config import get_settings
 
 settings = get_settings()
 
-connect_args = {"check_same_thread": False} if settings.database_url.startswith("sqlite") else {}
-engine = create_engine(settings.database_url, connect_args=connect_args)
+database_url = settings.database_url
+
+# Render may provide postgres:// or postgresql:// URLs.
+# Use Psycopg 3 explicitly with SQLAlchemy.
+if database_url.startswith("postgres://"):
+    database_url = "postgresql://" + database_url[len("postgres://"):]
+
+if database_url.startswith("postgresql://"):
+    database_url = "postgresql+psycopg://" + database_url[len("postgresql://"):]
+
+connect_args = {"check_same_thread": False} if database_url.startswith("sqlite") else {}
+engine = create_engine(database_url, connect_args=connect_args)
 
 # Enable foreign keys for SQLite
 if settings.database_url.startswith("sqlite"):
