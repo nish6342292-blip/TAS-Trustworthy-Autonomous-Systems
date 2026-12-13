@@ -1,0 +1,35 @@
+﻿# Secrets and environment configuration
+.env
+.env.*
+!.env.example
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Local databases and backups
+*.db
+*.sqlite
+*.sqlite3
+*.db-backup*
+*.db.backup-*
+
+# Node
+node_modules/
+frontend/dist/
+dist/
+
+# Logs and temporary files
+*.log
+*.tmp
+
+# Editors and operating systems
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
