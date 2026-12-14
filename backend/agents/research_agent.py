@@ -1,24 +1,36 @@
-﻿import asyncio
+from __future__ import annotations
+
+import asyncio
+import hashlib
 import io
 import re
 import time
+from datetime import datetime, timezone
 from typing import Any
-from urllib.parse import urljoin, urlparse, urlunparse
+from urllib.parse import urljoin, urlsplit
 
 import httpx
 from bs4 import BeautifulSoup
 from ddgs import DDGS
 from pypdf import PdfReader
 
+from backend.services.research_quality import (
+    canonicalize_url,
+    classify_source,
+    score_relevance,
+    validate_public_http_url,
+)
+
 
 class ResearchAgent:
-    """Searches the web and retrieves source material for TAS investigations."""
+    """Search, safely retrieve, deduplicate, and rank public research sources."""
 
-    SEARCH_PROVIDERS = {
-        "google": "https://www.google.com",
-        "brave": "https://search.brave.com",
-        "yandex": "https://yandex.com",
-    }
+    SEARCH_PROVIDERS = ("google", "brave", "yandex")
+    MAX_CANDIDATES = 15
+    MAX_FETCHED = 8
+    MAX_BYTES = 4 * 1024 * 1024
+    MAX_REDIRECTS = 3
+    MIN_RELEVANCE = 0.035
 
     def __init__(self):
         self.name = "TAS Research Agent"
@@ -26,231 +38,212 @@ class ResearchAgent:
 
     def search_web(self, question: str) -> list[dict[str, Any]]:
         errors: list[str] = []
-
         for attempt in range(2):
-            for provider, base_url in self.SEARCH_PROVIDERS.items():
+            for provider in self.SEARCH_PROVIDERS:
                 try:
                     with DDGS() as search:
-                        results = list(
-                            search.text(
-                                question,
-                                max_results=5,
-                                backend=provider,
-                            )
-                        )
-
+                        results = list(search.text(question, max_results=8, backend=provider))
                     normalized = []
-
                     for item in results:
-                        result = dict(item)
-                        href = str(result.get("href") or "").strip()
-
-                        if href.startswith("/"):
-                            href = urljoin(base_url, href)
-
-                        parsed = urlparse(href)
-
-                        if provider == "google" and parsed.netloc.lower().endswith("google.com") and parsed.path.startswith("/go/v1/"):
+                        href = str(item.get("href") or "").strip()
+                        try:
+                            canonical = canonicalize_url(href)
+                        except ValueError:
                             continue
-
-                        if parsed.scheme not in ("http", "https") or not parsed.netloc:
-                            continue
-
-                        result["href"] = href
-                        result["_provider"] = provider
-                        normalized.append(result)
-
+                        normalized.append({
+                            **dict(item),
+                            "href": href,
+                            "canonical_url": canonical,
+                            "_provider": provider,
+                        })
                     if normalized:
                         return normalized
-
                     errors.append(f"{provider}: no usable results")
-
-                except Exception as error:
-                    errors.append(
-                        f"{provider}: {type(error).__name__}: {str(error)[:160]}"
-                    )
-
+                except Exception as exc:
+                    errors.append(f"{provider}: {type(exc).__name__}: {str(exc)[:140]}")
             if attempt == 0:
-                time.sleep(1)
+                time.sleep(0.5)
+        raise RuntimeError("All search providers failed. " + " | ".join(errors[-6:]))
 
-        raise RuntimeError(
-            "All search providers failed. " + " | ".join(errors[-9:])
-        )
+    async def _download(self, url: str) -> tuple[bytes, str, int, str]:
+        current = validate_public_http_url(url)
+        headers = {
+            "User-Agent": "TAS-ResearchBot/1.0 (+source provenance; contact: project maintainers)",
+            "Accept": "text/html,application/pdf,text/plain;q=0.9,*/*;q=0.2",
+        }
+        async with httpx.AsyncClient(
+            timeout=httpx.Timeout(18.0, connect=6.0),
+            follow_redirects=False,
+            trust_env=False,
+            headers=headers,
+        ) as client:
+            for redirect_count in range(self.MAX_REDIRECTS + 1):
+                async with client.stream("GET", current) as response:
+                    if response.status_code in {301, 302, 303, 307, 308}:
+                        location = response.headers.get("location")
+                        if not location or redirect_count >= self.MAX_REDIRECTS:
+                            raise ValueError("Redirect limit reached or Location header missing.")
+                        current = validate_public_http_url(urljoin(current, location))
+                        continue
+                    response.raise_for_status()
+                    content_type = response.headers.get("content-type", "").lower()
+                    chunks: list[bytes] = []
+                    size = 0
+                    async for chunk in response.aiter_bytes():
+                        size += len(chunk)
+                        if size > self.MAX_BYTES:
+                            raise ValueError("Source exceeds the 4 MiB retrieval limit.")
+                        chunks.append(chunk)
+                    return b"".join(chunks), content_type, response.status_code, str(response.url)
+        raise ValueError("Could not retrieve source after redirects.")
 
     async def fetch_source(self, url: str) -> dict[str, Any]:
+        canonical = ""
         result: dict[str, Any] = {
             "url": url,
             "retrieval_status": "failed",
             "content": "",
             "title": "",
             "error": None,
+            "retrieved_at": datetime.now(timezone.utc).isoformat(),
         }
-
-        parsed = urlparse(url)
-        if parsed.scheme not in ("http", "https") or not parsed.netloc:
-            result["error"] = "Invalid source URL"
-            return result
-
         try:
-            headers = {
-                "User-Agent": (
-                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-                    "AppleWebKit/537.36 Chrome/131.0 Safari/537.36"
-                )
-            }
-
-            async with httpx.AsyncClient(
-                follow_redirects=True,
-                timeout=20,
-                headers=headers,
-            ) as client:
-                response = await client.get(url)
-                response.raise_for_status()
-
-            content_type = response.headers.get("content-type", "").lower()
-
-            if "pdf" in content_type or response.content[:4] == b"%PDF":
-                reader = PdfReader(io.BytesIO(response.content))
-                text = "\n".join(
-                    page.extract_text() or "" for page in reader.pages
-                )
+            canonical = validate_public_http_url(url)
+            raw, content_type, status_code, final_url = await self._download(canonical)
+            result["http_status"] = status_code
+            result["content_type"] = content_type
+            parsed = urlsplit(final_url)
+            if "pdf" in content_type or raw[:4] == b"%PDF":
+                reader = PdfReader(io.BytesIO(raw))
+                text = "\n".join(page.extract_text() or "" for page in reader.pages)
                 result["title"] = parsed.path.rsplit("/", 1)[-1] or "PDF document"
-            elif "html" in content_type or "text" in content_type:
-                soup = BeautifulSoup(response.text, "html.parser")
-
+            elif "html" in content_type or "text/plain" in content_type or not content_type:
+                soup = BeautifulSoup(raw, "html.parser")
                 title_tag = soup.find("title")
-                result["title"] = (
-                    title_tag.get_text(" ", strip=True)
-                    if title_tag
-                    else parsed.netloc
-                )
-
-                for element in soup(
-                    ["script", "style", "nav", "footer", "header",
-                     "aside", "noscript", "svg"]
-                ):
+                result["title"] = title_tag.get_text(" ", strip=True) if title_tag else (parsed.hostname or "Web source")
+                for element in soup(["script", "style", "nav", "footer", "header", "aside", "noscript", "svg", "form"]):
                     element.decompose()
-
                 text = soup.get_text(" ", strip=True)
             else:
                 result["retrieval_status"] = "unsupported_content"
-                result["error"] = f"Unsupported content type: {content_type}"
+                result["error"] = f"Unsupported content type: {content_type[:100]}"
                 return result
-
             text = re.sub(r"\s+", " ", text).strip()
-
-            if not text:
-                result["error"] = "No readable text found"
+            if len(text) < 5:
+                result["error"] = "No readable source text was extracted."
                 return result
-
-            result["content"] = text[:10000]
-            result["retrieval_status"] = "success"
-            result["final_url"] = str(response.url)
-
-        except Exception as error:
-            result["error"] = f"{type(error).__name__}: {str(error)[:250]}"
-
+            result.update({
+                "content": text[:10000],
+                "content_sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
+                "retrieval_status": "success",
+                "final_url": final_url,
+                "canonical_url": canonicalize_url(final_url),
+                "source_type": classify_source(final_url),
+            })
+        except Exception as exc:
+            result["error"] = f"{type(exc).__name__}: {str(exc)[:220]}"
         return result
 
     async def investigate(self, question: str) -> dict[str, Any]:
-        if not question or not question.strip():
-            raise ValueError("Research question cannot be empty")
+        question = (question or "").strip()
+        if len(question) < 5:
+            raise ValueError("Research question must contain at least five characters.")
 
         errors: list[str] = []
-        search_results: list[dict[str, Any]] = []
-
         try:
-            search_results = await asyncio.to_thread(
-                self.search_web, question.strip()
-            )
-        except Exception as error:
-            errors.append(f"Search failed: {str(error)}")
+            raw_results = await asyncio.to_thread(self.search_web, question)
+        except Exception as exc:
+            raw_results = []
+            errors.append(f"Search failed: {type(exc).__name__}: {str(exc)[:220]}")
 
-        unique_results: list[dict[str, Any]] = []
-        seen_urls: set[str] = set()
-
-        for item in search_results:
+        candidates: dict[str, dict[str, Any]] = {}
+        for item in raw_results:
             url = str(item.get("href") or "").strip()
-            parsed = urlparse(url)
-
-            if parsed.scheme not in ("http", "https") or not parsed.netloc:
+            try:
+                canonical = canonicalize_url(url)
+            except ValueError:
                 continue
-
-            if parsed.netloc.lower().endswith("bing.com"):
+            if canonical in candidates:
                 continue
+            snippet = str(item.get("body") or item.get("snippet") or "")[:1200]
+            title = str(item.get("title") or "")[:500]
+            preliminary = score_relevance(question, title, snippet, "", url)
+            candidates[canonical] = {
+                "title": title,
+                "url": url,
+                "canonical_url": canonical,
+                "snippet": snippet,
+                "provider": str(item.get("_provider") or "unknown"),
+                "relevance": preliminary,
+            }
 
-            canonical = urlunparse(
-                (
-                    parsed.scheme.lower(),
-                    parsed.netloc.lower(),
-                    parsed.path.rstrip("/"),
-                    "",
-                    parsed.query,
-                    "",
-                )
-            )
-
-            if canonical in seen_urls:
-                continue
-
-            seen_urls.add(canonical)
-            item["href"] = url
-            unique_results.append(item)
-
-            if len(unique_results) >= 5:
-                break
-
-        if search_results and not unique_results:
-            errors.append("Search returned results, but none had usable URLs.")
-
-        retrieved = await asyncio.gather(
-            *(self.fetch_source(item["href"]) for item in unique_results)
+        ranked = sorted(
+            candidates.values(),
+            key=lambda source: (source["relevance"]["score"], source["relevance"].get("primary_source_preference", False)),
+            reverse=True,
         )
+        selected = ranked[:self.MAX_CANDIDATES]
+        retrieved = await asyncio.gather(*(self.fetch_source(item["url"]) for item in selected[:self.MAX_FETCHED]))
 
-        sources = []
-
-        for item, fetched in zip(unique_results, retrieved):
+        sources: list[dict[str, Any]] = []
+        seen_content: set[str] = set()
+        for index, (item, fetched) in enumerate(zip(selected, retrieved), start=1):
+            content = fetched.get("content") or ""
+            if fetched.get("content_sha256") in seen_content and content:
+                continue
+            if fetched.get("content_sha256"):
+                seen_content.add(fetched["content_sha256"])
+            final_url = fetched.get("final_url") or item["url"]
+            relevance = score_relevance(
+                question,
+                fetched.get("title") or item["title"],
+                item["snippet"],
+                content,
+                final_url,
+            )
             source = {
-                "title": item.get("title") or fetched.get("title") or "Untitled source",
-                "url": item["href"],
-                "snippet": item.get("body") or item.get("snippet") or "",
-                "provider": item.get("_provider", "unknown"),
+                "source_id": f"SRC-{index:03d}",
+                "title": fetched.get("title") or item["title"] or "Untitled source",
+                "url": item["url"],
+                "canonical_url": fetched.get("canonical_url") or item["canonical_url"],
+                "snippet": item["snippet"],
+                "provider": item["provider"],
+                "relevance": relevance,
+                "relevance_score": relevance["score"],
+                "relevance_reason": relevance["reason"],
                 **fetched,
             }
+            source["source_type"] = fetched.get("source_type") or classify_source(item["url"])
+            if relevance["score"] < self.MIN_RELEVANCE:
+                source["retrieval_status"] = "filtered_low_relevance"
+                source["error"] = "Retrieved candidate did not meet the minimum query-relevance threshold."
+            elif source["retrieval_status"] == "failed":
+                errors.append(f"Could not retrieve {source['url']}: {source.get('error') or 'unknown error'}")
             sources.append(source)
 
-            if source["retrieval_status"] != "success":
-                errors.append(
-                    f"Could not retrieve {source['url']}: "
-                    f"{source.get('error') or source['retrieval_status']}"
-                )
-
+        sources.sort(key=lambda source: source.get("relevance_score", 0), reverse=True)
+        successful = [source for source in sources if source["retrieval_status"] == "success"]
         findings = [
             {
+                "source_id": source["source_id"],
                 "source_title": source["title"],
                 "source_url": source["url"],
                 "finding": source["content"][:1500],
+                "relevance_score": source["relevance_score"],
             }
-            for source in sources
-            if source["retrieval_status"] == "success"
+            for source in successful
         ]
-
-        successful_count = sum(
-            1 for source in sources
-            if source["retrieval_status"] == "success"
-        )
-
         return {
             "status": "completed" if sources else "no_sources_found",
             "question": question,
-            "search_result_count": len(search_results),
+            "search_result_count": len(raw_results),
             "source_count": len(sources),
-            "retrieved_source_count": successful_count,
+            "retrieved_source_count": len(successful),
             "sources": sources,
             "findings": findings,
             "errors": errors,
+            "quality_notice": "Relevance and source-type labels are heuristics, not proof of credibility or truth.",
         }
 
 
 research_agent = ResearchAgent()
-
