@@ -11,6 +11,7 @@ from backend.database_service import tas_database
 from backend.models import initialize_models
 from backend.services.ai_analysis import analyze_research
 from backend.services.gno_rpc import inspect_gno_transaction, read_gno_node_status
+from backend.services.gno_registry import registry_count, registry_evidence, registry_verify
 
 
 app = FastAPI(
@@ -145,6 +146,39 @@ async def chain_status():
         "writes_enabled": settings.GNO_ENABLED,
         "realm_submission": "not_implemented_until_realm_deployment_is_validated",
     }
+
+
+@app.get("/api/chain/registry/count")
+async def chain_registry_count():
+    try:
+        return await registry_count()
+    except RuntimeError as error:
+        raise HTTPException(status_code=503, detail=str(error))
+
+
+@app.get("/api/chain/registry/evidence/{evidence_id}")
+async def chain_registry_evidence(evidence_id: str):
+    try:
+        return await registry_evidence(evidence_id)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+    except RuntimeError as error:
+        raise HTTPException(status_code=503, detail=str(error))
+
+
+class ChainFingerprintRequest(BaseModel):
+    evidence_id: str = Field(min_length=1, max_length=128)
+    fingerprint: str = Field(min_length=64, max_length=64)
+
+
+@app.post("/api/chain/registry/verify")
+async def chain_registry_verify(request: ChainFingerprintRequest):
+    try:
+        return await registry_verify(request.evidence_id, request.fingerprint)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+    except RuntimeError as error:
+        raise HTTPException(status_code=503, detail=str(error))
 
 
 @app.get("/api/chain/transactions/{tx_hash}")
