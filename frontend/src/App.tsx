@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import {
   Activity, AlertCircle, CheckCircle2, Database, ExternalLink, FileCheck2,
   Fingerprint, LoaderCircle, Network, RefreshCw, Search, ShieldCheck,
-  Plus, ArrowUpRight, Sparkles, Wallet, RadioTower, Route, Cpu, Layers3
+  Plus, ArrowUpRight, Sparkles, Wallet, RadioTower, Cpu
 } from 'lucide-react'
 import './App.css'
 import { inspectAdena, type AdenaSnapshot } from './integrations/adena'
