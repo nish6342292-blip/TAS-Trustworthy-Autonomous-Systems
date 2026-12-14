@@ -30,7 +30,7 @@ class ResearchAgent:
     MAX_FETCHED = 8
     MAX_BYTES = 4 * 1024 * 1024
     MAX_REDIRECTS = 3
-    MIN_RELEVANCE = 0.035
+    MIN_RELEVANCE = 0.12
 
     def __init__(self):
         self.name = "TAS Research Agent"
@@ -148,6 +148,22 @@ class ResearchAgent:
         question = (question or "").strip()
         if len(question) < 5:
             raise ValueError("Research question must contain at least five characters.")
+
+        if not score_relevance(question, "", "", "", "")["matched_terms"]:
+            return {
+                "status": "insufficient_query_specificity",
+                "question": question,
+                "search_result_count": 0,
+                "source_count": 0,
+                "retrieved_source_count": 0,
+                "sources": [],
+                "findings": [],
+                "errors": [],
+                "quality_notice": (
+                    "This query contains only broad or generic terms. Add a specific subject, "
+                    "entity, technology, location, date, or measurable question before searching."
+                ),
+            }
 
         errors: list[str] = []
         try:
