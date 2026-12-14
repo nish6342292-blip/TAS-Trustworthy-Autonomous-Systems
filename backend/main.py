@@ -9,6 +9,7 @@ from backend.config import settings
 from backend.agents.orchestrator import tas_orchestrator
 from backend.database_service import tas_database
 from backend.models import initialize_models
+from backend.services.ai_analysis import analyze_research
 
 
 app = FastAPI(
@@ -67,6 +68,11 @@ class VerificationRequest(BaseModel):
     evidence: dict[str, Any]
 
 
+class ResearchAnalysisRequest(BaseModel):
+    question: str = Field(min_length=5, max_length=2000)
+    sources: list[dict[str, Any]] = Field(default_factory=list, max_length=8)
+
+
 @app.get("/")
 async def root():
     return {
@@ -94,7 +100,8 @@ async def health():
         "blockchain": "disabled" if not settings.GNO_ENABLED else "configured_unverified",
         "blockchain_enabled": settings.GNO_ENABLED,
         "chain_verification": "not_verified",
-        "database": "sqlite"
+        "database": "sqlite",
+        "ai_analysis": "configured" if settings.AI_PROVIDER.casefold() == "featherless" and bool(settings.FEATHERLESS_API_KEY) else "fallback",
     }
 
 
@@ -123,6 +130,11 @@ async def run_research(request: ResearchRequest):
         return await tas_orchestrator.run_research(request.question)
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error))
+
+
+@app.post("/api/analysis")
+async def analyze_research_sources(request: ResearchAnalysisRequest):
+    return await analyze_research(request.question, request.sources)
 
 
 @app.post("/api/investigations")
