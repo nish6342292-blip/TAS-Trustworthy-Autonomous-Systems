@@ -1,4 +1,8 @@
-﻿from sqlalchemy.orm import Session
+import hashlib
+import hmac
+import json
+
+from sqlalchemy.orm import Session
 
 from backend.database import SessionLocal
 from backend.models import (
@@ -199,17 +203,51 @@ class TASDatabaseService:
                     "Evidence has no trusted fingerprint yet."
                 )
 
-            matches = record.fingerprint == submitted_fingerprint
+            # Rebuild the exact canonical payload used when the fingerprint
+            # was created. Comparing only the submitted digest to the stored
+            # digest would miss edits to the underlying SQLite evidence row.
+            canonical_evidence = {
+                "evidence_id": record.evidence_id,
+                "investigation_id": record.investigation_id,
+                "claim": record.claim,
+                "source_url": record.source_url,
+                "source_text": record.source_text,
+            }
+            canonical_json = json.dumps(
+                canonical_evidence,
+                sort_keys=True,
+                separators=(",", ":"),
+                ensure_ascii=False,
+            )
+            current_fingerprint = hashlib.sha256(
+                canonical_json.encode("utf-8")
+            ).hexdigest()
+
+            record_matches_fingerprint = hmac.compare_digest(
+                record.fingerprint.lower(), current_fingerprint
+            )
+            submitted_matches_fingerprint = hmac.compare_digest(
+                record.fingerprint.lower(), submitted_fingerprint.lower()
+            )
+            verified = (
+                record_matches_fingerprint and submitted_matches_fingerprint
+            )
+
+            if not record_matches_fingerprint:
+                integrity_status = "evidence_modified"
+            elif not submitted_matches_fingerprint:
+                integrity_status = "submitted_fingerprint_mismatch"
+            else:
+                integrity_status = "intact"
 
             return {
                 "evidence_id": evidence_id,
                 "algorithm": "SHA-256",
-                "verified": matches,
-                "integrity_status": (
-                    "intact" if matches else "changed"
-                ),
+                "verified": verified,
+                "integrity_status": integrity_status,
                 "stored_fingerprint": record.fingerprint,
-                "submitted_fingerprint": submitted_fingerprint
+                "current_fingerprint": current_fingerprint,
+                "submitted_fingerprint": submitted_fingerprint,
             }
 
 
