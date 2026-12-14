@@ -104,6 +104,28 @@ class TASDatabaseService:
             if existing:
                 raise ValueError("Evidence ID already exists.")
 
+            canonical_evidence = {
+                "evidence_id": evidence_id,
+                "investigation_id": investigation_id,
+                "claim": claim,
+                "source_url": source_url,
+                "source_text": source_text,
+            }
+            canonical_json = json.dumps(
+                canonical_evidence,
+                sort_keys=True,
+                separators=(",", ":"),
+                ensure_ascii=False,
+            )
+            computed_fingerprint = hashlib.sha256(
+                canonical_json.encode("utf-8")
+            ).hexdigest()
+
+            if fingerprint is not None and fingerprint.lower() != computed_fingerprint:
+                raise ValueError(
+                    "Supplied fingerprint does not match the evidence content."
+                )
+
             record = Evidence(
                 evidence_id=evidence_id,
                 investigation_id=investigation_id,
@@ -111,10 +133,17 @@ class TASDatabaseService:
                 source_url=source_url,
                 source_text=source_text,
                 reliability=reliability,
-                fingerprint=fingerprint
+                fingerprint=computed_fingerprint
+            )
+
+            verification = VerificationRecord(
+                evidence_id=evidence_id,
+                algorithm="SHA-256",
+                fingerprint=computed_fingerprint
             )
 
             db.add(record)
+            db.add(verification)
             db.commit()
             db.refresh(record)
 
@@ -124,7 +153,8 @@ class TASDatabaseService:
                 "claim": record.claim,
                 "source_url": record.source_url,
                 "reliability": record.reliability,
-                "fingerprint": record.fingerprint
+                "fingerprint": record.fingerprint,
+                "algorithm": "SHA-256"
             }
 
     def list_evidence(self, investigation_id: str):
@@ -345,5 +375,104 @@ class TASDatabaseService:
                 "created_at": record.created_at.isoformat()
             }
 
+
+
+    def audit_evidence_integrity(self):
+        """Read-only integrity audit of every evidence record."""
+        with SessionLocal() as db:
+            records = db.query(Evidence).order_by(Evidence.id.asc()).all()
+            results = []
+
+            counts = {
+                "intact": 0,
+                "missing": 0,
+                "malformed": 0,
+                "mismatch": 0,
+                "history_mismatch": 0,
+            }
+
+            for record in records:
+                canonical_evidence = {
+                    "evidence_id": record.evidence_id,
+                    "investigation_id": record.investigation_id,
+                    "claim": record.claim,
+                    "source_url": record.source_url,
+                    "source_text": record.source_text,
+                }
+
+                canonical_json = json.dumps(
+                    canonical_evidence,
+                    sort_keys=True,
+                    separators=(",", ":"),
+                    ensure_ascii=False,
+                )
+                current_fingerprint = hashlib.sha256(
+                    canonical_json.encode("utf-8")
+                ).hexdigest()
+
+                stored = record.fingerprint
+
+                if stored is None or stored == "":
+                    status = "missing"
+                elif (
+                    not isinstance(stored, str)
+                    or len(stored) != 64
+                    or any(c not in "0123456789abcdefABCDEF" for c in stored)
+                ):
+                    status = "malformed"
+                elif not hmac.compare_digest(
+                    stored.lower(), current_fingerprint
+                ):
+                    status = "mismatch"
+                else:
+                    status = "intact"
+
+                counts[status] += 1
+
+                history = db.query(VerificationRecord).filter_by(
+                    evidence_id=record.evidence_id
+                ).order_by(VerificationRecord.id.asc()).all()
+
+                history_mismatch = any(
+                    not isinstance(item.algorithm, str)
+                    or item.algorithm.upper().replace("_", "-") != "SHA-256"
+                    or not isinstance(item.fingerprint, str)
+                    or len(item.fingerprint) != 64
+                    or any(
+                        c not in "0123456789abcdefABCDEF"
+                        for c in item.fingerprint
+                    )
+                    or not hmac.compare_digest(
+                        item.fingerprint.lower(), current_fingerprint
+                    )
+                    for item in history
+                )
+
+                if history_mismatch:
+                    counts["history_mismatch"] += 1
+
+                results.append({
+                    "evidence_id": record.evidence_id,
+                    "investigation_id": record.investigation_id,
+                    "status": status,
+                    "algorithm": "SHA-256",
+                    "stored_fingerprint": stored,
+                    "computed_fingerprint": current_fingerprint,
+                    "history_records": len(history),
+                    "history_mismatch": history_mismatch,
+                    "chain_status": record.chain_status,
+                    "created_at": (
+                        record.created_at.isoformat()
+                        if record.created_at else None
+                    ),
+                })
+
+            return {
+                "audit_type": "read_only_evidence_integrity",
+                "read_only": True,
+                "records_audited": len(results),
+                "counts": counts,
+                "records": results,
+            }
 
 tas_database = TASDatabaseService()
