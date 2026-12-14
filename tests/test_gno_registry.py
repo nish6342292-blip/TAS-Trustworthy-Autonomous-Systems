@@ -27,7 +27,7 @@ async def test_registry_exists_uses_escaped_string_literal(monkeypatch):
 async def test_registry_fingerprint_verification(monkeypatch):
     async def fake_query(expression):
         assert "VerifyFingerprint" in expression
-        assert "\\\"a" in expression
+        assert expression.split(",")[-1] == '"' + "a" * 64 + '")'
         return "height: 0\ndata: (true bool)"
     monkeypatch.setattr(gno_registry, "_query", fake_query)
     result = await gno_registry.registry_verify("TAS-TEST", "a" * 64)
