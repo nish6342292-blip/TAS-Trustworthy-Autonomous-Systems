@@ -1,13 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { Canvas, useFrame } from '@react-three/fiber'
-import { Float, OrbitControls, Sparkles, Stars } from '@react-three/drei'
-import type { Group } from 'three'
+import { Component, lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import {
   Activity, AlertCircle, CheckCircle2, Database, ExternalLink, FileCheck2,
   Fingerprint, LoaderCircle, Network, RefreshCw, Search, ShieldCheck,
   Plus, ArrowUpRight
 } from 'lucide-react'
 import './App.css'
+
+const IntelligenceScene = lazy(() => import('./IntelligenceScene'))
 
 type Page = 'overview' | 'research' | 'investigations' | 'evidence'
 type Source = {
@@ -48,64 +47,23 @@ type Evidence = {
   created_at?: string
 }
 
-function Core() {
-  const coreRef = useRef<Group>(null)
-  const orbitRef = useRef<Group>(null)
+class SceneErrorBoundary extends Component<{ children: React.ReactNode }, { failed: boolean }> {
+  state = { failed: false }
 
-  useFrame((state, delta) => {
-    if (coreRef.current) {
-      coreRef.current.rotation.y += delta * 0.13
-      coreRef.current.rotation.x = Math.sin(state.clock.elapsedTime * 0.18) * 0.08
+  static getDerivedStateFromError() {
+    return { failed: true }
+  }
+
+  render() {
+    if (this.state.failed) {
+      return <div className="scene-fallback" role="status">
+        <div className="scene-fallback-core"><ShieldCheck size={34} /></div>
+        <strong>INTELLIGENCE CORE</strong>
+        <span>3D visualization unavailable · command centre remains operational</span>
+      </div>
     }
-    if (orbitRef.current) orbitRef.current.rotation.z -= delta * 0.075
-  })
-
-  return <>
-    <color attach="background" args={['#07141b']} />
-    <fog attach="fog" args={['#07141b', 5, 11]} />
-    <ambientLight intensity={0.75} />
-    <pointLight position={[3, 2, 3]} color="#4cebd0" intensity={24} distance={8} />
-    <pointLight position={[-3, -2, -2]} color="#2879a8" intensity={13} distance={7} />
-    <Stars radius={75} depth={35} count={1100} factor={2.2} saturation={0} fade speed={0.35} />
-    <Sparkles count={90} scale={4.2} size={2.1} speed={0.3} opacity={0.62} color="#5cebd0" />
-    <group ref={coreRef}>
-      <mesh>
-        <icosahedronGeometry args={[1.08, 2]} />
-        <meshStandardMaterial color="#1b8f86" emissive="#087b70" emissiveIntensity={0.75} wireframe roughness={0.28} metalness={0.7} />
-      </mesh>
-      <mesh>
-        <icosahedronGeometry args={[0.72, 1]} />
-        <meshPhysicalMaterial color="#9af8e4" emissive="#1bbba6" emissiveIntensity={0.55} transparent opacity={0.12} roughness={0.12} metalness={0.35} wireframe />
-      </mesh>
-      <mesh>
-        <sphereGeometry args={[0.18, 32, 32]} />
-        <meshBasicMaterial color="#b8fff1" />
-      </mesh>
-    </group>
-    <group ref={orbitRef}>
-      <mesh rotation={[Math.PI / 2.45, 0.25, 0]}>
-        <torusGeometry args={[1.62, 0.009, 8, 180]} />
-        <meshBasicMaterial color="#47ddc2" transparent opacity={0.72} />
-      </mesh>
-      <mesh rotation={[0.9, Math.PI / 2.7, 0.45]}>
-        <torusGeometry args={[1.9, 0.006, 8, 180]} />
-        <meshBasicMaterial color="#4d8fb1" transparent opacity={0.55} />
-      </mesh>
-      <Float speed={1.4} rotationIntensity={0.2} floatIntensity={0.25}>
-        <mesh position={[1.58, 0.3, 0.18]}>
-          <octahedronGeometry args={[0.075, 0]} />
-          <meshBasicMaterial color="#b1fff0" />
-        </mesh>
-      </Float>
-      <Float speed={1.1} rotationIntensity={0.3} floatIntensity={0.2}>
-        <mesh position={[-1.15, -0.95, 0.3]}>
-          <sphereGeometry args={[0.055, 20, 20]} />
-          <meshBasicMaterial color="#5c9fd1" />
-        </mesh>
-      </Float>
-    </group>
-    <OrbitControls enablePan={false} enableZoom={false} autoRotate autoRotateSpeed={0.22} minPolarAngle={Math.PI / 2.8} maxPolarAngle={Math.PI / 1.8} />
-  </>
+    return this.props.children
+  }
 }
 
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
@@ -299,7 +257,7 @@ function App() {
                 <button className="primary-button" onClick={() => setPage('research')}><Sparkles size={16} /> Start an investigation <ArrowUpRight size={15} /></button>
                 <div className="hero-tag"><span className="status-dot online" /> RESEARCH + INTEGRITY PIPELINE</div>
               </div>
-              <div className="scene"><div className="scene-grid" /><div className="scene-orbit-label scene-label-top"><span className="scene-pulse" /> INTELLIGENCE CORE <b>01</b></div><Canvas dpr={[1, 1.7]} gl={{ antialias: true, alpha: false }} camera={{ position: [0, 0, 5.2], fov: 42 }}><Core /></Canvas><div className="scene-orbit-label scene-label-bottom"><span>ENCRYPTED SIGNAL</span><i /> <span>LIVE VISUALIZATION</span></div></div>
+              <div className="scene"><div className="scene-grid" /><div className="scene-orbit-label scene-label-top"><span className="scene-pulse" /> INTELLIGENCE CORE <b>01</b></div><SceneErrorBoundary><Suspense fallback={<div className="scene-fallback"><div className="scene-fallback-core"><LoaderCircle className="spin" size={30} /></div><strong>INITIALIZING INTELLIGENCE CORE</strong><span>Loading 3D visualization…</span></div>}><IntelligenceScene /></Suspense></SceneErrorBoundary><div className="scene-orbit-label scene-label-bottom"><span>ENCRYPTED SIGNAL</span><i /> <span>LIVE VISUALIZATION</span></div></div>
             </section>
             <section className="metrics">
               <Metric label="BACKEND STATUS" value={status} detail="FastAPI connectivity" good={status === 'ONLINE'} />
