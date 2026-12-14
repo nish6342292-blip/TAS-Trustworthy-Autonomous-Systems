@@ -1,5 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Activity, BrainCircuit, Database, Fingerprint, FlaskConical, Network, Radio, Search, ShieldCheck, Wallet, Workflow } from 'lucide-react'
+import { Activity, BrainCircuit, Database, Fingerprint, FlaskConical, Network, Radio, Search, ShieldCheck, Wallet } from 'lucide-react'
 import './TASCommandCentre.css'
 
 const IntelligenceScene = lazy(() => import('./IntelligenceScene'))
@@ -30,16 +30,29 @@ function useShaWorker() {
     if (!worker.current) resolve('ERROR: worker unavailable')
   }), [])
 }
-function makeMerkle(leaves: string[]) {
+async function buildMerkle(leaves: string[], selectedIndex: number) {
   if (!leaves.length) return { root: '', proof: [] as string[] }
+  const toBytes = (hex: string) => new Uint8Array((hex.match(/.{2}/g) || []).map(part => Number.parseInt(part, 16)))
+  const digest = async (bytes: Uint8Array) => {
+    const result = await crypto.subtle.digest('SHA-256', bytes)
+    return Array.from(new Uint8Array(result), value => value.toString(16).padStart(2, '0')).join('')
+  }
   let level = leaves.map(value => value.toLowerCase())
-  let index = 0
+  let index = Math.max(0, Math.min(selectedIndex, level.length - 1))
   const proof: string[] = []
   while (level.length > 1) {
-    const sibling = index % 2 === 0 ? level[index + 1] : level[index - 1]
-    if (sibling) proof.push(sibling)
+    const siblingIndex = index % 2 === 0 ? Math.min(index + 1, level.length - 1) : index - 1
+    proof.push(level[siblingIndex])
     const next: string[] = []
-    for (let i = 0; i < level.length; i += 2) next.push(level[i + 1] ? level[i] + level[i + 1] : level[i] + level[i])
+    for (let i = 0; i < level.length; i += 2) {
+      const right = level[i + 1] || level[i]
+      const leftBytes = toBytes(level[i])
+      const rightBytes = toBytes(right)
+      const pair = new Uint8Array(leftBytes.length + rightBytes.length)
+      pair.set(leftBytes)
+      pair.set(rightBytes, leftBytes.length)
+      next.push(await digest(pair))
+    }
     index = Math.floor(index / 2)
     level = next
   }
@@ -63,6 +76,7 @@ export default function TASCommandCentre() {
   const [actualHash, setActualHash] = useState('')
   const [tamperBusy, setTamperBusy] = useState(false)
   const [soundOn, setSoundOn] = useState(false)
+  const [merkle, setMerkle] = useState({ root: '', proof: [] as string[] })
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [filter, setFilter] = useState('')
   const online = health?.status === 'ok'
@@ -82,7 +96,12 @@ export default function TASCommandCentre() {
   useEffect(() => { const onKey = (event: KeyboardEvent) => { if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') { event.preventDefault(); setPaletteOpen(value => !value) } if (event.key === 'Escape') setPaletteOpen(false) }; window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey) }, [])
   const selectedEvidence = evidence.find(item => item.evidence_id === selected) || null
   const leaves = useMemo(() => evidence.map(item => item.fingerprint).filter((value): value is string => !!value && /^[a-f0-9]{64}$/i.test(value)), [evidence])
-  const merkle = useMemo(() => makeMerkle(leaves), [leaves])
+  const selectedLeafIndex = Math.max(0, leaves.indexOf(selectedEvidence?.fingerprint || ''))
+  useEffect(() => {
+    let active = true
+    void buildMerkle(leaves, selectedLeafIndex).then(result => { if (active) setMerkle(result) })
+    return () => { active = false }
+  }, [leaves, selectedLeafIndex])
   const agentsCount = Object.keys(agents?.agents || {}).length
   async function runResearch(event: React.FormEvent) {
     event.preventDefault(); if (question.trim().length < 5 || researchBusy) return
@@ -119,7 +138,7 @@ export default function TASCommandCentre() {
     <section className="tas-lower"><article className="tas-card" id="research"><div className="tas-panel-title"><h2><FlaskConical size={15} style={{verticalAlign:'middle',marginRight:8,color:'var(--cyan)'}}/>Research console</h2><span className="tas-chip">FASTAPI</span></div><form className="tas-form" onSubmit={runResearch}><textarea aria-label="Research question" value={question} onChange={event=>setQuestion(event.target.value)} placeholder="Enter a focused research question…"/><button className="tas-button" disabled={researchBusy || question.trim().length<5}>{researchBusy?'Research running…':'Run research →'}</button></form>{researchMessage&&<p className="tas-muted" role="status">{researchMessage}</p>}{researchError&&<p className="tas-alert" role="alert">{researchError}</p>}</article>
     <article className="tas-card" id="chain"><div className="tas-panel-title"><h2><Wallet size={15} style={{verticalAlign:'middle',marginRight:8,color:'var(--amber)'}}/>Gno network status</h2><span className="tas-chip">READ-ONLY</span></div><div className="tas-list"><div className="tas-row"><span>RPC configured</span><b>{chain?.configured?'YES':'NO'}</b></div><div className="tas-row"><span>Node reachable</span><b>{chain?.reachable?'YES':'NO'}</b></div><div className="tas-row"><span>Chain ID</span><b>{chain?.chain_id || 'NOT REPORTED'}</b></div><div className="tas-row"><span>Writes enabled</span><b style={{color:chain?.writes_enabled?'var(--green)':'var(--amber)'}}>{chain?.writes_enabled?'YES':'DISABLED'}</b></div></div><p className="tas-muted">{chain?.message || 'Waiting for chain status API.'} A healthy RPC response does not prove a TAS realm deployment.</p></article>
     <article className="tas-card" id="evidence"><div className="tas-panel-title"><h2><Database size={15} style={{verticalAlign:'middle',marginRight:8,color:'var(--green)'}}/>Evidence registry</h2><span className="tas-chip">{evidence.length} RECORDS</span></div>{evidence.length===0?<p className="tas-muted">No evidence records are currently returned by the API. Run research and preserve source records to populate this registry.</p>:<><div className="tas-form"><select aria-label="Select evidence record" value={selected} onChange={event=>setSelected(event.target.value)} style={{background:'#060b13',color:'var(--ink)',border:'1px solid #253246',padding:10,borderRadius:6}}>{evidence.map(item=><option key={item.evidence_id} value={item.evidence_id}>{item.evidence_id} · {item.claim.slice(0,55)}</option>)}</select></div>{selectedEvidence&&<><p className="tas-muted">{selectedEvidence.claim}</p><div className="tas-hash">{selectedEvidence.fingerprint || 'No stored fingerprint for this record.'}</div><p className="tas-muted">Chain status: {selectedEvidence.chain_status || 'Not reported'}</p></>}</>}</article>
-    <article className="tas-card" id="integrity"><div className="tas-panel-title"><h2><Fingerprint size={15} style={{verticalAlign:'middle',marginRight:8,color:'var(--rose)'}}/>Tamper & Merkle lab</h2><span className="tas-chip">BROWSER SHA-256</span></div><p className="tas-muted">This isolated sandbox hashes the exact text below using Web Crypto in a Web Worker. It demonstrates byte-level change detection; it does not alter a stored evidence record.</p><textarea aria-label="Tamper demonstration text" value={tamperText} onChange={event=>setTamperText(event.target.value)} style={{width:'100%',minHeight:70,background:'#060b13',border:'1px solid #253246',color:'var(--ink)',padding:10,borderRadius:6}}/><button className="tas-button secondary" style={{marginTop:9}} onClick={()=>void runTamper()} disabled={tamperBusy}>{tamperBusy?'Hashing in worker…':'Mutate one byte & re-hash'}</button>{expectedHash&&<div style={{marginTop:12}}><div className="tas-stat-label">Original SHA-256</div><div className="tas-hash">{expectedHash}</div><div className="tas-stat-label" style={{marginTop:8}}>Mutated SHA-256</div><div className="tas-hash" style={{color:'var(--rose)'}}>{actualHash}</div><p className="tas-muted">{expectedHash===actualHash?'Digest matches':'Changed byte detected · digest mismatch'}</p></div>}<div style={{borderTop:'1px solid var(--line)',marginTop:13,paddingTop:12}}><div className="tas-stat-label">Merkle root · computed from stored fingerprints</div><div className="tas-hash">{merkle.root || 'Awaiting valid evidence fingerprints'}</div><div className="tas-proof">{merkle.proof.slice(0,4).map((hash,index)=><code key={index}>SIBLING {index+1}: {hash.slice(0,12)}…</code>)}</div><p className="tas-muted">Proof construction is a local binary-tree view over the returned fingerprints; no on-chain Merkle root is asserted.</p></div></article></section>
+    <article className="tas-card" id="integrity"><div className="tas-panel-title"><h2><Fingerprint size={15} style={{verticalAlign:'middle',marginRight:8,color:'var(--rose)'}}/>Tamper & Merkle lab</h2><span className="tas-chip">BROWSER SHA-256</span></div><p className="tas-muted">This isolated sandbox hashes the exact text below using Web Crypto in a Web Worker. It demonstrates byte-level change detection; it does not alter a stored evidence record.</p><textarea aria-label="Tamper demonstration text" value={tamperText} onChange={event=>setTamperText(event.target.value)} style={{width:'100%',minHeight:70,background:'#060b13',border:'1px solid #253246',color:'var(--ink)',padding:10,borderRadius:6}}/><button className="tas-button secondary" style={{marginTop:9}} onClick={()=>void runTamper()} disabled={tamperBusy}>{tamperBusy?'Hashing in worker…':'Mutate one byte & re-hash'}</button>{expectedHash&&<div style={{marginTop:12}}><div className="tas-stat-label">Original SHA-256</div><div className="tas-hash">{expectedHash}</div><div className="tas-stat-label" style={{marginTop:8}}>Mutated SHA-256</div><div className="tas-hash" style={{color:'var(--rose)'}}>{actualHash}</div><p className="tas-muted">{expectedHash===actualHash?'Digest matches':'Changed byte detected · digest mismatch'}</p></div>}<div style={{borderTop:'1px solid var(--line)',marginTop:13,paddingTop:12}}><div className="tas-stat-label">Merkle root · computed from stored fingerprints</div><div className="tas-hash">{merkle.root || 'Awaiting valid evidence fingerprints'}</div><div className="tas-proof">{merkle.proof.slice(0,4).map((hash,index)=><code key={index}>SIBLING {index+1}: {hash.slice(0,12)}…</code>)}</div><p className="tas-muted">Proof is recomputed with SHA-256 over the returned fingerprints in a local binary Merkle tree; no on-chain root is asserted.</p></div></article></section>
     <section className="tas-lower"><article className="tas-card"><div className="tas-panel-title"><h2><BrainCircuit size={15} style={{verticalAlign:'middle',marginRight:8,color:'var(--cyan)'}}/>Agent telemetry</h2><span className="tas-chip">10S POLL</span></div>{Object.entries(agents?.agents||{}).length?Object.entries(agents?.agents||{}).map(([name,state])=><div className="tas-row" key={name}><span>{name}</span><b style={{color:state==='ready'?'var(--green)':'var(--amber)'}}>{state}</b></div>):<p className="tas-muted">Agent status unavailable.</p>}</article><article className="tas-card"><div className="tas-panel-title"><h2><Radio size={15} style={{verticalAlign:'middle',marginRight:8,color:'var(--cyan)'}}/>Live operations feed</h2><span className="tas-chip">POLL EVENTS</span></div><div className="tas-feed" aria-live="polite">{events.map((event,index)=><div className="tas-event" key={index}><time>{event.at}</time><span><b>{event.label}</b> · {event.detail}</span></div>)}</div><p className="tas-muted">This branch uses 10-second API polling. The backend currently exposes no SSE/WebSocket event stream.</p></article></section>
     <footer className="tas-footer">TAS INTELLIGENCE NETWORK · INTEGRITY IS COMPUTED, NOT ASSUMED</footer></div></main>
     {paletteOpen&&<div role="dialog" aria-modal="true" aria-label="Command palette" onClick={()=>setPaletteOpen(false)} style={{position:'fixed',inset:0,zIndex:30,background:'#02040bd9',display:'grid',placeItems:'start center',paddingTop:'18vh'}}><div className="tas-card" onClick={event=>event.stopPropagation()} style={{width:'min(560px,92vw)'}}><div className="tas-panel-title"><h2>Command palette</h2><span className="tas-chip">ESC TO CLOSE</span></div><input autoFocus value={filter} onChange={event=>setFilter(event.target.value)} placeholder="Search investigations…" style={{width:'100%',padding:12,background:'#050a12',border:'1px solid var(--line)',color:'var(--ink)',borderRadius:6}}/><div style={{marginTop:12,maxHeight:260,overflow:'auto'}}>{filtered.map(item=><button key={item.investigation_id} onClick={()=>{setPaletteOpen(false);document.getElementById('evidence')?.scrollIntoView({behavior:'smooth'})}} style={{width:'100%',display:'block',textAlign:'left',padding:11,background:'transparent',border:0,borderBottom:'1px solid var(--line)',color:'var(--ink)'}}><b>{item.title}</b><div className="tas-muted">{item.investigation_id}</div></button>)}</div></div></div>}
