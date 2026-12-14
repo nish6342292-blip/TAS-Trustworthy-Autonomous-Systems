@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Canvas } from '@react-three/fiber'
 import { OrbitControls, Stars } from '@react-three/drei'
 import {
   Activity, AlertCircle, CheckCircle2, Database, ExternalLink, FileCheck2,
   Fingerprint, LoaderCircle, Network, RefreshCw, Search, ShieldCheck,
-  Sparkles, Terminal, Plus, ArrowUpRight
+  Sparkles, Plus, ArrowUpRight
 } from 'lucide-react'
 import './App.css'
 
