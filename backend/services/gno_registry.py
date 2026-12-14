@@ -13,7 +13,7 @@ def _expression(function: str, *args: str) -> str:
     if function not in {"Count", "Exists", "VerifyFingerprint"}:
         raise ValueError("Unsupported Gno registry query.")
     return settings.GNO_PACKAGE_PATH + "." + function + "(" + ",".join(
-        json.dumps(arg, ensure_ascii=True) for arg in args
+        json.dumps(arg, ensure_ascii=True).replace('"', '\\\\"') for arg in args
     ) + ")"
 
 
