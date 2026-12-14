@@ -1,4 +1,4 @@
-﻿import pytest
+import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
@@ -120,3 +120,51 @@ def test_missing_evidence_is_rejected(isolated_service):
             "MISSING-EVIDENCE",
             "pending"
         )
+
+
+def test_fingerprint_verification_recomputes_persisted_evidence(isolated_service):
+    import hashlib
+    import json
+    from backend import database_service as service_module
+
+    with service_module.SessionLocal() as db:
+        record = db.query(Evidence).filter_by(
+            evidence_id="TEST-CHAIN-EVD-001"
+        ).first()
+        payload = {
+            "evidence_id": record.evidence_id,
+            "investigation_id": record.investigation_id,
+            "claim": record.claim,
+            "source_url": record.source_url,
+            "source_text": record.source_text,
+        }
+        canonical = json.dumps(
+            payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+        )
+        expected = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+        record.fingerprint = expected
+        db.commit()
+
+    result = isolated_service.verify_fingerprint(
+        "TEST-CHAIN-EVD-001", expected
+    )
+    assert result["verified"] is True
+    assert result["integrity_status"] == "intact"
+    assert result["current_fingerprint"] == expected
+
+
+def test_fingerprint_verification_detects_database_tampering(isolated_service):
+    from backend import database_service as service_module
+
+    with service_module.SessionLocal() as db:
+        record = db.query(Evidence).filter_by(
+            evidence_id="TEST-CHAIN-EVD-001"
+        ).first()
+        record.fingerprint = "a" * 64
+        db.commit()
+
+    result = isolated_service.verify_fingerprint(
+        "TEST-CHAIN-EVD-001", "a" * 64
+    )
+    assert result["verified"] is False
+    assert result["integrity_status"] == "evidence_modified"
