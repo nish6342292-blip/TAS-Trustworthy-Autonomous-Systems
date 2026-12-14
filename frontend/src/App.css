@@ -355,3 +355,186 @@ body {
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+
+
+/* === TAS / AURORA COMMAND DECK — visual enhancement pass === */
+:root {
+  --tas-cyan: #70f5dc;
+  --tas-violet: #a78bfa;
+  --tas-line: rgba(111, 208, 205, .16);
+}
+body {
+  background:
+    radial-gradient(ellipse at 72% 4%, rgba(43, 112, 143, .16), transparent 34rem),
+    radial-gradient(ellipse at 10% 72%, rgba(81, 54, 132, .10), transparent 30rem),
+    #050d14;
+}
+.app-shell {
+  position: relative;
+  isolation: isolate;
+  background:
+    radial-gradient(ellipse at 78% 18%, rgba(45, 160, 156, .07), transparent 34%),
+    linear-gradient(135deg, #07121b 0%, #08151d 48%, #071018 100%);
+}
+.app-shell::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  opacity: .18;
+  background-image: linear-gradient(rgba(122, 201, 207, .045) 1px, transparent 1px), linear-gradient(90deg, rgba(122, 201, 207, .045) 1px, transparent 1px);
+  background-size: 46px 46px;
+  mask-image: linear-gradient(to bottom, black, transparent 82%);
+}
+.sidebar {
+  background: linear-gradient(180deg, rgba(8, 23, 32, .98), rgba(6, 17, 25, .98));
+  box-shadow: 16px 0 55px rgba(0, 0, 0, .16);
+  backdrop-filter: blur(18px);
+}
+.brand { position: relative; }
+.brand svg { filter: drop-shadow(0 0 12px rgba(112, 245, 220, .42)); }
+.brand::after {
+  content: "AUTONOMOUS SYSTEMS";
+  position: absolute;
+  left: 51px;
+  bottom: 24px;
+  color: #5f858d;
+  font: 8px "DM Mono", monospace;
+  letter-spacing: 1.55px;
+}
+.side-link { position: relative; overflow: hidden; transition: .22s ease; }
+.side-link.active {
+  background: linear-gradient(100deg, rgba(26, 93, 88, .42), rgba(24, 55, 76, .2));
+  border-color: rgba(112, 245, 220, .22);
+  box-shadow: inset 2px 0 0 var(--tas-cyan), 0 7px 24px rgba(0, 0, 0, .12);
+}
+.side-link.active::after {
+  content: "";
+  position: absolute;
+  right: 12px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--tas-cyan);
+  box-shadow: 0 0 12px var(--tas-cyan);
+}
+.topbar {
+  background: rgba(6, 17, 25, .72);
+  border-bottom: 1px solid rgba(111, 208, 205, .12);
+  backdrop-filter: blur(18px);
+}
+.topbar > span { color: #8caab3; }
+.refresh {
+  border: 1px solid rgba(112, 245, 220, .17);
+  background: rgba(20, 50, 58, .45);
+  border-radius: 7px;
+  transition: .2s ease;
+}
+.refresh:hover { border-color: rgba(112, 245, 220, .5); color: var(--tas-cyan); transform: translateY(-1px); }
+.content { max-width: 1540px; }
+.intro {
+  position: relative;
+  overflow: hidden;
+  padding: 13px 0 26px;
+}
+.intro::before {
+  content: "TAS / 01";
+  position: absolute;
+  right: 8px;
+  top: 18px;
+  color: rgba(130, 177, 190, .14);
+  font: 700 clamp(42px, 8vw, 94px) "DM Mono", monospace;
+  letter-spacing: -.09em;
+  pointer-events: none;
+}
+.intro h1 {
+  position: relative;
+  font-size: clamp(36px, 5vw, 58px);
+  letter-spacing: -.055em;
+  line-height: 1.02;
+  text-shadow: 0 8px 45px rgba(73, 224, 194, .08);
+}
+.intro > p:last-child { color: #91aeb7; }
+.hero-command {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid rgba(112, 245, 220, .18);
+  border-radius: 16px;
+  background:
+    radial-gradient(ellipse at 78% 48%, rgba(54, 176, 166, .12), transparent 42%),
+    linear-gradient(120deg, rgba(11, 31, 41, .98), rgba(8, 22, 33, .96) 58%, rgba(14, 25, 44, .96));
+  box-shadow: 0 25px 80px rgba(0, 0, 0, .22), inset 0 1px 0 rgba(225, 255, 250, .05);
+}
+.hero-command::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: .18;
+  background: linear-gradient(110deg, transparent 30%, rgba(120, 246, 225, .08) 50%, transparent 70%);
+  transform: translateX(-100%);
+  animation: tasSheen 9s ease-in-out infinite;
+}
+.hero-text h2 { letter-spacing: -.045em; }
+.hero-text > p:not(.eyebrow) { color: #9ab4bb; max-width: 490px; line-height: 1.75; }
+.primary-button {
+  border: 1px solid rgba(139, 255, 231, .35);
+  background: linear-gradient(105deg, #1d9d8d, #176f83 70%, #315d91);
+  box-shadow: 0 10px 30px rgba(27, 166, 151, .16), inset 0 1px 0 rgba(255,255,255,.16);
+}
+.primary-button:hover:not(:disabled) {
+  background: linear-gradient(105deg, #28b9a5, #1d8296 70%, #426eae);
+  box-shadow: 0 13px 38px rgba(47, 211, 178, .28);
+}
+.scene {
+  position: relative;
+  background:
+    radial-gradient(ellipse at 50% 48%, rgba(44, 218, 193, .14), transparent 46%),
+    radial-gradient(ellipse at 52% 54%, rgba(108, 94, 205, .10), transparent 68%);
+}
+.scene::after {
+  content: "";
+  position: absolute;
+  inset: 8% 10%;
+  border: 1px solid rgba(121, 211, 214, .08);
+  border-radius: 50%;
+  transform: rotate(-18deg) scaleY(.55);
+  box-shadow: 0 0 0 18px rgba(103, 193, 201, .018), 0 0 70px rgba(58, 203, 184, .07);
+  pointer-events: none;
+}
+.scene canvas { filter: saturate(1.14) contrast(1.04); }
+.metric, .panel, .workflow-rail {
+  border-radius: 12px;
+  backdrop-filter: blur(12px);
+}
+.metric { background: linear-gradient(145deg, rgba(14, 35, 46, .94), rgba(7, 20, 30, .97)); }
+.metric strong { letter-spacing: -.035em; }
+.panel {
+  background: linear-gradient(145deg, rgba(12, 29, 39, .96), rgba(8, 20, 29, .97));
+}
+.source-card, .evidence-card {
+  background: linear-gradient(145deg, rgba(15, 36, 45, .8), rgba(8, 23, 31, .9));
+  border-radius: 10px;
+}
+.workflow-rail {
+  background: linear-gradient(110deg, rgba(12, 31, 40, .97), rgba(10, 22, 36, .95));
+  box-shadow: 0 14px 45px rgba(0,0,0,.13), inset 0 1px 0 rgba(255,255,255,.025);
+}
+.workflow-icon { box-shadow: 0 0 22px rgba(75, 220, 195, .06); }
+.notice, .alert { border-radius: 9px; }
+@keyframes tasSheen {
+  0%, 58%, 100% { transform: translateX(-100%); }
+  78% { transform: translateX(100%); }
+}
+@media (max-width: 950px) {
+  .intro::before { top: 5px; }
+}
+@media (max-width: 650px) {
+  .intro { padding-top: 8px; }
+  .intro::before { display: none; }
+  .hero-command { border-radius: 12px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hero-command::after { animation: none; }
+}
