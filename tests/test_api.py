@@ -3,7 +3,11 @@ import uuid
 from fastapi.testclient import TestClient
 
 from backend.main import app
+from backend.models import initialize_models
 
+# TestClient without a context manager does not run FastAPI lifespan hooks.
+# Initialize the isolated CI database schema explicitly for these module tests.
+initialize_models()
 client = TestClient(app)
 
 
