@@ -9,10 +9,10 @@ class Settings(BaseSettings):
 
     # Gno blockchain configuration
     GNO_ENABLED: bool = False
-    GNO_RPC: str = "http://127.0.0.1:26657"
-    GNO_CHAIN_ID: str = "dev"
+    GNO_RPC: str = "https://rpc.onyx.testnets.gno.land:443"
+    GNO_CHAIN_ID: str = "onyx-1"
     GNO_PACKAGE_PATH: str = (
-        "gno.land/r/g1jg8mtutu9khhfwc4nxmuhcpftf0pajdhfvsqf5/evidence"
+        "gno.land/r/g13qnpystxks5h9tgr9807l5wjrfy2zsgkjgkn03/evidence"
     )
     GNO_WALLET_NAME: str = "tas-local-test"
     GNO_GAS_WANTED: int = 10000000
