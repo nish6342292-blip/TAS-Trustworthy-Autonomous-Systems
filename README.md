@@ -82,12 +82,13 @@ The current backend defaults to `GNO_ENABLED=false`. The package path in `backen
 
 ## Quality gates
 
-The repository includes a GitHub Actions workflow that runs the Python test suite and the frontend production build for feature-branch pushes and pull requests. Run the same checks locally:
+The repository uses one canonical GitHub Actions workflow for feature-branch pushes and pull requests into `main`. It runs the Python test suite, frontend ESLint, and a production build (which also performs the TypeScript project build). Superseded duplicate workflows have been removed. Run the same checks locally:
 
 ```powershell
 & ".\\.venv\\Scripts\\python.exe" -m pytest -q
 cd frontend
 npm ci
+npm run lint
 npm run build
 ```
 
