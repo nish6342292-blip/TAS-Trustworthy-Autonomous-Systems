@@ -9,6 +9,7 @@ type Evidence = { evidence_id: string; investigation_id: string; claim: string; 
 type AgentStatus = { status?: string; agents?: Record<string, string> }
 type ChainStatus = { configured?: boolean; reachable?: boolean; chain_id?: string | null; writes_enabled?: boolean; message?: string }
 type EventLine = { at: string; label: string; detail: string }
+type ResearchSource = { source_id: string; title: string; url: string; content?: string; snippet?: string; retrieval_status?: string; relevance_score?: number; source_type?: string; error?: string }
 const API = import.meta.env.VITE_API_BASE_URL || ''
 async function get<T>(path: string): Promise<T> { const response = await fetch(API + path); if (!response.ok) throw new Error('API ' + response.status); return response.json() as Promise<T> }
 function useShaWorker() {
@@ -34,7 +35,7 @@ async function buildMerkle(leaves: string[], selectedIndex: number) {
   if (!leaves.length) return { root: '', proof: [] as string[] }
   const toBytes = (hex: string) => new Uint8Array((hex.match(/.{2}/g) || []).map(part => Number.parseInt(part, 16)))
   const digest = async (bytes: Uint8Array) => {
-    const result = await crypto.subtle.digest('SHA-256', bytes)
+    const result = await crypto.subtle.digest('SHA-256', bytes.slice().buffer as ArrayBuffer)
     return Array.from(new Uint8Array(result), value => value.toString(16).padStart(2, '0')).join('')
   }
   let level = leaves.map(value => value.toLowerCase())
@@ -67,6 +68,10 @@ export default function TASCommandCentre() {
   const [evidence, setEvidence] = useState<Evidence[]>([])
   const [selected, setSelected] = useState('')
   const [question, setQuestion] = useState('')
+  const [researchSources, setResearchSources] = useState<ResearchSource[]>([])
+  const [selectedSourceIds, setSelectedSourceIds] = useState<string[]>([])
+  const [preserveBusy, setPreserveBusy] = useState(false)
+  const [preserveMessage, setPreserveMessage] = useState('')
   const [researchBusy, setResearchBusy] = useState(false)
   const [researchMessage, setResearchMessage] = useState('')
   const [researchError, setResearchError] = useState('')
@@ -110,12 +115,49 @@ export default function TASCommandCentre() {
       const response = await fetch(API + '/api/research', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ question: question.trim() }) })
       const body = await response.json()
       if (!response.ok) throw new Error(body.detail || 'Research request failed')
-      const count = Array.isArray(body.sources) ? body.sources.length : Number(body.source_count || 0)
-      setResearchMessage('Research completed. ' + count + ' source result(s) returned. Save verified source records from the research workflow before treating them as preserved evidence.')
-      addEvent('RESEARCH', 'Research request completed · ' + count + ' source(s)')
+      const returnedSources: ResearchSource[] = Array.isArray(body.sources) ? body.sources : []
+      const count = returnedSources.length || Number(body.source_count || 0)
+      const readable = returnedSources.filter(source => source.retrieval_status === 'success' && typeof source.content === 'string' && source.content.length >= 5 && /^https?:\\/\\//i.test(source.url || ''))
+      setResearchSources(returnedSources)
+      setSelectedSourceIds(readable.map(source => source.source_id))
+      setPreserveMessage('')
+      setResearchMessage('Research completed. ' + count + ' source result(s); ' + readable.length + ' readable source(s) are eligible for preservation. Select sources below and save them to the evidence registry.')
+      addEvent('RESEARCH', 'Research request completed · ' + count + ' source(s), ' + readable.length + ' readable')
       await refresh()
     } catch (error) { setResearchError(error instanceof Error ? error.message : 'Research failed') }
     finally { setResearchBusy(false) }
+  }
+  async function preserveSelectedSources() {
+    const chosen = researchSources.filter(source => selectedSourceIds.includes(source.source_id) && source.retrieval_status === 'success' && typeof source.content === 'string' && source.content.length >= 5 && /^https?:\\/\\//i.test(source.url || ''))
+    if (!chosen.length || preserveBusy) return
+    setPreserveBusy(true); setPreserveMessage(''); setResearchError('')
+    const investigationId = 'INV-' + crypto.randomUUID()
+    let saved = 0; let fingerprinted = 0
+    try {
+      const createResponse = await fetch(API + '/api/investigations', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ investigation_id: investigationId, title: question.trim().slice(0, 490) || 'TAS research investigation', research_question: question.trim() }) })
+      const createBody = await createResponse.json()
+      if (!createResponse.ok) throw new Error(createBody.detail || 'Could not create investigation')
+      for (const source of chosen) {
+        const sourceText = (source.content || '').slice(0, 10000)
+        const claim = (source.title || source.snippet || 'Research source').slice(0, 3000)
+        const evidenceResponse = await fetch(API + '/api/evidence', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ investigation_id: investigationId, claim, source_url: source.url, source_text: sourceText }) })
+        const evidenceBody = await evidenceResponse.json()
+        if (!evidenceResponse.ok) throw new Error(evidenceBody.detail || 'Evidence preservation failed')
+        saved++
+        const fingerprintPayload = { evidence_id: evidenceBody.evidence_id, investigation_id: evidenceBody.investigation_id, claim: evidenceBody.claim, source_url: evidenceBody.source_url, source_text: evidenceBody.source_text }
+        const verifyResponse = await fetch(API + '/api/verification', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ evidence: fingerprintPayload }) })
+        const verifyBody = await verifyResponse.json()
+        if (!verifyResponse.ok) throw new Error(verifyBody.detail || 'Fingerprint storage failed')
+        fingerprinted++
+      }
+      setPreserveMessage('Saved investigation ' + investigationId + '. Preserved ' + saved + ' source(s); stored ' + fingerprinted + ' SHA-256 fingerprint(s).')
+      addEvent('PRESERVE', saved + ' source(s) saved to SQLite; ' + fingerprinted + ' fingerprint(s) stored')
+      await refresh()
+    } catch (error) {
+      setPreserveMessage('Partial result: ' + saved + ' evidence record(s) saved and ' + fingerprinted + ' fingerprint(s) stored. ' + (error instanceof Error ? error.message : 'Preservation failed'))
+      addEvent('PRESERVE', 'Preservation stopped after ' + saved + ' saved record(s)')
+      await refresh()
+    } finally { setPreserveBusy(false) }
   }
   async function runTamper() {
     setTamperBusy(true)
@@ -135,7 +177,7 @@ export default function TASCommandCentre() {
     <section className="tas-grid" aria-label="Live platform metrics"><article className="tas-card"><div className="tas-stat-label">Investigations</div><div className="tas-stat-value">{investigations.length}</div><div className="tas-stat-note">Records returned by FastAPI</div></article><article className="tas-card"><div className="tas-stat-label">Evidence records</div><div className="tas-stat-value">{evidence.length}</div><div className="tas-stat-note">Stored evidence entries</div></article><article className="tas-card"><div className="tas-stat-label">SHA-256 fingerprints</div><div className="tas-stat-value">{leaves.length}</div><div className="tas-stat-note">Valid 64-character digests</div></article><article className="tas-card"><div className="tas-stat-label">Agents reported</div><div className="tas-stat-value">{agentsCount}</div><div className="tas-stat-note">{agents?.status || 'Awaiting agent status'}</div></article></section>
     <section className="tas-layout"><article className="tas-card tas-scene-card"><div className="tas-scene-head"><strong>INTELLIGENCE CORE</strong><span>LIVE SPATIAL TELEMETRY · SCHEMATIC NETWORK</span></div><div className="tas-scene">{/* R3F scene uses a graceful static fallback */}<Suspense fallback={<div className="tas-scene-fallback">Initializing 3D intelligence core…</div>}><IntelligenceScene/></Suspense></div><div className="tas-scene-foot"><span>COLLECT → ANALYSE → PRESERVE → FINGERPRINT → VERIFY</span><span>WEBGL / FALLBACK ENABLED</span></div></article>
     <article className="tas-card"><div className="tas-panel-title"><h2>Operational pipeline</h2><span className="tas-chip">API-OBSERVED</span></div><div className="tas-pipeline">{[['01','COLLECT','Research sources'],['02','ANALYSE','Agent orchestration'],['03','PRESERVE','Local evidence registry'],['04','FINGERPRINT','SHA-256 integrity'],['05','VERIFY','Comparison and chain review']].map(([n,title,desc])=><div className="tas-stage" key={n}><i/><div><b>{n} / {title}</b><small>{desc}</small></div></div>)}</div><div style={{marginTop:17}} className="tas-muted">The pipeline is a workflow map. Individual stage completion is shown only when the corresponding API operation returns a result.</div></article></section>
-    <section className="tas-lower"><article className="tas-card" id="research"><div className="tas-panel-title"><h2><FlaskConical size={15} style={{verticalAlign:'middle',marginRight:8,color:'var(--cyan)'}}/>Research console</h2><span className="tas-chip">FASTAPI</span></div><form className="tas-form" onSubmit={runResearch}><textarea aria-label="Research question" value={question} onChange={event=>setQuestion(event.target.value)} placeholder="Enter a focused research question…"/><button className="tas-button" disabled={researchBusy || question.trim().length<5}>{researchBusy?'Research running…':'Run research →'}</button></form>{researchMessage&&<p className="tas-muted" role="status">{researchMessage}</p>}{researchError&&<p className="tas-alert" role="alert">{researchError}</p>}</article>
+    <section className="tas-lower"><article className="tas-card" id="research"><div className="tas-panel-title"><h2><FlaskConical size={15} style={{verticalAlign:'middle',marginRight:8,color:'var(--cyan)'}}/>Research console</h2><span className="tas-chip">FASTAPI</span></div><form className="tas-form" onSubmit={runResearch}><textarea aria-label="Research question" value={question} onChange={event=>setQuestion(event.target.value)} placeholder="Enter a focused research question…"/><button className="tas-button" disabled={researchBusy || question.trim().length<5}>{researchBusy?'Research running…':'Run research →'}</button></form>{researchMessage&&<p className="tas-muted" role="status">{researchMessage}</p>}{researchError&&<p className="tas-alert" role="alert">{researchError}</p>}{researchSources.length>0&&<div style={{marginTop:14}}><div className="tas-panel-title"><h2>Retrieved sources · select to preserve</h2><span className="tas-chip">{researchSources.filter(source=>source.retrieval_status==='success').length} READABLE</span></div><div style={{display:'grid',gap:9,marginTop:10}}>{researchSources.map(source=><label key={source.source_id} style={{display:'flex',gap:10,alignItems:'flex-start',padding:10,border:'1px solid var(--line)',borderRadius:6,opacity:source.retrieval_status==='success'?1:.55}}><input type="checkbox" checked={selectedSourceIds.includes(source.source_id)} disabled={source.retrieval_status!=='success'||preserveBusy} onChange={event=>setSelectedSourceIds(current=>event.target.checked?[...current,source.source_id]:current.filter(id=>id!==source.source_id))}/><span style={{minWidth:0}}><b>{source.title || source.source_id}</b><small style={{display:'block',overflowWrap:'anywhere',color:'var(--cyan)'}}>{source.url}</small><small style={{display:'block',color:'var(--muted)'}}>{source.retrieval_status==='success'?'Readable source · '+(source.content?.length||0)+' characters':(source.error || source.retrieval_status || 'Not retrievable')}</small></span></label>)}</div><button className="tas-button" style={{marginTop:12}} onClick={()=>void preserveSelectedSources()} disabled={preserveBusy||selectedSourceIds.length===0}>{preserveBusy?'Preserving and fingerprinting…':'Preserve selected sources · '+selectedSourceIds.length}</button>{preserveMessage&&<p className="tas-muted" role="status">{preserveMessage}</p>}</div>}</article>
     <article className="tas-card" id="chain"><div className="tas-panel-title"><h2><Wallet size={15} style={{verticalAlign:'middle',marginRight:8,color:'var(--amber)'}}/>Gno network status</h2><span className="tas-chip">READ-ONLY</span></div><div className="tas-list"><div className="tas-row"><span>RPC configured</span><b>{chain?.configured?'YES':'NO'}</b></div><div className="tas-row"><span>Node reachable</span><b>{chain?.reachable?'YES':'NO'}</b></div><div className="tas-row"><span>Chain ID</span><b>{chain?.chain_id || 'NOT REPORTED'}</b></div><div className="tas-row"><span>Writes enabled</span><b style={{color:chain?.writes_enabled?'var(--green)':'var(--amber)'}}>{chain?.writes_enabled?'YES':'DISABLED'}</b></div></div><p className="tas-muted">{chain?.message || 'Waiting for chain status API.'} A healthy RPC response does not prove a TAS realm deployment.</p></article>
     <article className="tas-card" id="evidence"><div className="tas-panel-title"><h2><Database size={15} style={{verticalAlign:'middle',marginRight:8,color:'var(--green)'}}/>Evidence registry</h2><span className="tas-chip">{evidence.length} RECORDS</span></div>{evidence.length===0?<p className="tas-muted">No evidence records are currently returned by the API. Run research and preserve source records to populate this registry.</p>:<><div className="tas-form"><select aria-label="Select evidence record" value={selected} onChange={event=>setSelected(event.target.value)} style={{background:'#060b13',color:'var(--ink)',border:'1px solid #253246',padding:10,borderRadius:6}}>{evidence.map(item=><option key={item.evidence_id} value={item.evidence_id}>{item.evidence_id} · {item.claim.slice(0,55)}</option>)}</select></div>{selectedEvidence&&<><p className="tas-muted">{selectedEvidence.claim}</p><div className="tas-hash">{selectedEvidence.fingerprint || 'No stored fingerprint for this record.'}</div><p className="tas-muted">Chain status: {selectedEvidence.chain_status || 'Not reported'}</p></>}</>}</article>
     <article className="tas-card" id="integrity"><div className="tas-panel-title"><h2><Fingerprint size={15} style={{verticalAlign:'middle',marginRight:8,color:'var(--rose)'}}/>Tamper & Merkle lab</h2><span className="tas-chip">BROWSER SHA-256</span></div><p className="tas-muted">This isolated sandbox hashes the exact text below using Web Crypto in a Web Worker. It demonstrates byte-level change detection; it does not alter a stored evidence record.</p><textarea aria-label="Tamper demonstration text" value={tamperText} onChange={event=>setTamperText(event.target.value)} style={{width:'100%',minHeight:70,background:'#060b13',border:'1px solid #253246',color:'var(--ink)',padding:10,borderRadius:6}}/><button className="tas-button secondary" style={{marginTop:9}} onClick={()=>void runTamper()} disabled={tamperBusy}>{tamperBusy?'Hashing in worker…':'Mutate one byte & re-hash'}</button>{expectedHash&&<div style={{marginTop:12}}><div className="tas-stat-label">Original SHA-256</div><div className="tas-hash">{expectedHash}</div><div className="tas-stat-label" style={{marginTop:8}}>Mutated SHA-256</div><div className="tas-hash" style={{color:'var(--rose)'}}>{actualHash}</div><p className="tas-muted">{expectedHash===actualHash?'Digest matches':'Changed byte detected · digest mismatch'}</p></div>}<div style={{borderTop:'1px solid var(--line)',marginTop:13,paddingTop:12}}><div className="tas-stat-label">Merkle root · computed from stored fingerprints</div><div className="tas-hash">{merkle.root || 'Awaiting valid evidence fingerprints'}</div><div className="tas-proof">{merkle.proof.slice(0,4).map((hash,index)=><code key={index}>SIBLING {index+1}: {hash.slice(0,12)}…</code>)}</div><p className="tas-muted">Proof is recomputed with SHA-256 over the returned fingerprints in a local binary Merkle tree; no on-chain root is asserted.</p></div></article></section>
