@@ -143,7 +143,8 @@ function App() {
   }, [])
 
   useEffect(() => {
-    void refresh()
+    // Defer the initial fetch so the effect synchronizes with the API asynchronously.
+    void Promise.resolve().then(() => refresh())
     const timer = window.setInterval(() => void refresh(), 15000)
     return () => window.clearInterval(timer)
   }, [refresh])
