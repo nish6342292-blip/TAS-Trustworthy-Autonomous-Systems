@@ -1,125 +1,319 @@
-﻿import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Canvas } from '@react-three/fiber'
 import { OrbitControls, Stars } from '@react-three/drei'
-import { ShieldCheck, Activity, Search, Network, Database, RefreshCw } from 'lucide-react'
+import {
+  Activity, AlertCircle, CheckCircle2, Database, ExternalLink, FileCheck2,
+  Fingerprint, LoaderCircle, Network, RefreshCw, Search, ShieldCheck,
+  Sparkles, Terminal, Plus, ArrowUpRight
+} from 'lucide-react'
 import './App.css'
 
+type Page = 'overview' | 'research' | 'investigations' | 'evidence'
+type Source = {
+  title?: string
+  url: string
+  snippet?: string
+  content?: string
+  retrieval_status?: string
+  error?: string | null
+  provider?: string
+}
+type ResearchResult = {
+  status?: string
+  question?: string
+  search_result_count?: number
+  source_count?: number
+  retrieved_source_count?: number
+  sources?: Source[]
+  findings?: Array<{ source_title?: string; source_url?: string; finding?: string }>
+  errors?: string[]
+}
+type Investigation = {
+  investigation_id: string
+  title: string
+  research_question: string
+  status: string
+  created_at?: string
+}
+type Evidence = {
+  evidence_id: string
+  investigation_id: string
+  claim: string
+  source_url: string
+  reliability: string
+  fingerprint?: string | null
+  chain_status?: string
+  chain_tx_hash?: string | null
+  created_at?: string
+}
+
 function Core() {
-  return (
-    <>
-      <ambientLight intensity={1} />
-      <pointLight position={[3, 3, 3]} color="#35e8c4" intensity={3} />
-      <Stars count={700} />
-      <mesh>
-        <icosahedronGeometry args={[1.2, 2]} />
-        <meshStandardMaterial color="#12bda4" wireframe emissive="#087c70" />
-      </mesh>
-      <OrbitControls enableZoom={false} autoRotate />
-    </>
-  )
+  return <>
+    <ambientLight intensity={1} />
+    <pointLight position={[3, 3, 3]} color="#35e8c4" intensity={3} />
+    <Stars count={850} />
+    <mesh>
+      <icosahedronGeometry args={[1.2, 2]} />
+      <meshStandardMaterial color="#12bda4" wireframe emissive="#087c70" />
+    </mesh>
+    <OrbitControls enableZoom={false} autoRotate />
+  </>
+}
+
+async function api<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(path, {
+    ...init,
+    headers: { 'Content-Type': 'application/json', ...(init?.headers || {}) },
+  })
+  const data = await response.json().catch(() => ({}))
+  if (!response.ok) {
+    const detail = typeof data.detail === 'string' ? data.detail : JSON.stringify(data)
+    throw new Error(detail || `Request failed (${response.status})`)
+  }
+  return data as T
 }
 
 function App() {
-  const [status, setStatus] = useState('Checking...')
-  const [investigations, setInvestigations] = useState(0)
+  const [page, setPage] = useState<Page>('overview')
+  const [status, setStatus] = useState('CHECKING')
+  const [investigations, setInvestigations] = useState<Investigation[]>([])
+  const [evidence, setEvidence] = useState<Evidence[]>([])
   const [question, setQuestion] = useState('')
-  const [result, setResult] = useState('')
+  const [research, setResearch] = useState<ResearchResult | null>(null)
   const [busy, setBusy] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [notice, setNotice] = useState('')
+  const [error, setError] = useState('')
 
-  async function refresh() {
+  const refresh = useCallback(async () => {
     try {
-      const response = await fetch('/health')
-      setStatus(response.ok ? 'ONLINE' : 'OFFLINE')
-      const data = await fetch('/api/investigations')
-      if (data.ok) {
-        const json = await data.json()
-        setInvestigations(Array.isArray(json) ? json.length : (json.investigations?.length ?? 0))
-      }
+      const [health, items] = await Promise.all([
+        api<{ status: string }>('/health'),
+        api<Investigation[]>('/api/investigations'),
+      ])
+      setStatus(health.status === 'ok' ? 'ONLINE' : 'OFFLINE')
+      setInvestigations(Array.isArray(items) ? items : [])
+      const evidenceGroups = await Promise.all(
+        (Array.isArray(items) ? items : []).map(item =>
+          api<Evidence[]>(`/api/investigations/${encodeURIComponent(item.investigation_id)}/evidence`)
+            .catch(() => [])
+        )
+      )
+      setEvidence(evidenceGroups.flat())
     } catch {
       setStatus('OFFLINE')
     }
-  }
+  }, [])
 
   useEffect(() => {
     void refresh()
     const timer = window.setInterval(() => void refresh(), 15000)
     return () => window.clearInterval(timer)
-  }, [])
+  }, [refresh])
 
-  async function research(e: React.FormEvent) {
-    e.preventDefault()
-    if (!question.trim()) return
+  async function runResearch(event: React.FormEvent) {
+    event.preventDefault()
+    if (question.trim().length < 5) return
     setBusy(true)
-    setResult('')
+    setError('')
+    setNotice('')
+    setResearch(null)
     try {
-      const response = await fetch('/api/research', {
+      const result = await api<ResearchResult>('/api/research', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ question }),
+        body: JSON.stringify({ question: question.trim() }),
       })
-      const data = await response.json()
-      setResult(JSON.stringify(data, null, 2))
-    } catch {
-      setResult('Backend unavailable. Start FastAPI on port 8000.')
+      setResearch(result)
+      if (!result.sources?.length) setNotice('Research completed, but no source pages were retrieved. Review the error details below.')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Research request failed.')
+    } finally {
+      setBusy(false)
     }
-    setBusy(false)
   }
+
+  async function saveResearch() {
+    if (!research || saving) return
+    const usable = (research.sources || []).filter(source =>
+      source.url && source.retrieval_status === 'success' && (source.content || '').trim().length >= 5
+    )
+    if (!usable.length) {
+      setError('No successfully retrieved source text is available to save. Run a new research query first.')
+      return
+    }
+    setSaving(true)
+    setError('')
+    setNotice('')
+    try {
+      const investigationId = `TAS-${new Date().toISOString().replace(/[-:.TZ]/g, '').slice(0, 14)}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`
+      await api('/api/investigations', {
+        method: 'POST',
+        body: JSON.stringify({
+          investigation_id: investigationId,
+          title: research.question || question,
+          research_question: research.question || question,
+        }),
+      })
+      let saved = 0
+      for (const source of usable.slice(0, 5)) {
+        const claim = (source.snippet || source.title || research.question || question).slice(0, 3000)
+        const sourceText = (source.content || source.snippet || '').slice(0, 10000)
+        const created = await api<{ evidence_id: string }>('/api/evidence', {
+          method: 'POST',
+          body: JSON.stringify({
+            investigation_id: investigationId,
+            claim: claim.length >= 5 ? claim : 'Research source for: ' + (research.question || question),
+            source_url: source.url,
+            source_text: sourceText,
+          }),
+        })
+        await api('/api/verification', {
+          method: 'POST',
+          body: JSON.stringify({
+            evidence: {
+              evidence_id: created.evidence_id,
+              investigation_id: investigationId,
+              claim,
+              source_url: source.url,
+              source_text: sourceText,
+            },
+          }),
+        })
+        saved += 1
+      }
+      setNotice(`Saved investigation ${investigationId} with ${saved} source record(s) and SHA-256 fingerprints in the local database.`)
+      await refresh()
+      setPage('evidence')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not save this research.')
+      await refresh()
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const sourceCount = research?.sources?.length || 0
+  const verifiedCount = evidence.filter(item => Boolean(item.fingerprint)).length
+  const activeTitle = {
+    overview: 'OVERVIEW',
+    research: 'RESEARCH WORKSPACE',
+    investigations: 'INVESTIGATION RECORDS',
+    evidence: 'EVIDENCE REGISTRY',
+  }[page]
+
+  const nav = [
+    { id: 'overview' as Page, label: 'Overview', icon: Activity },
+    { id: 'research' as Page, label: 'Research', icon: Search },
+    { id: 'investigations' as Page, label: 'Investigations', icon: Network },
+    { id: 'evidence' as Page, label: 'Evidence registry', icon: Database },
+  ]
 
   return (
     <div className="app-shell">
       <aside className="sidebar">
-        <div className="brand"><ShieldCheck size={28} /> <span>TAS<span className="accent">.</span></span></div>
+        <div className="brand"><ShieldCheck size={28} /><span>TAS<span className="accent">.</span></span></div>
         <p className="side-label">INTELLIGENCE NETWORK</p>
-        <div className="side-link active"><Activity /> Overview</div>
-        <div className="side-link"><Search /> Research</div>
-        <div className="side-link"><Network /> Investigations</div>
-        <div className="side-link"><Database /> Evidence registry</div>
-        <div className="side-status">? LOCAL DEVELOPMENT</div>
+        <nav className="side-nav">
+          {nav.map(item => {
+            const Icon = item.icon
+            return <button key={item.id} className={`side-link ${page === item.id ? 'active' : ''}`} onClick={() => { setPage(item.id); setError(''); setNotice('') }}>
+              <Icon size={17} />{item.label}
+            </button>
+          })}
+        </nav>
+        <div className="side-status"><span className={status === 'ONLINE' ? 'status-dot online' : 'status-dot'} /> LOCAL DEVELOPMENT · {status}</div>
       </aside>
 
       <main className="main-content">
         <header className="topbar">
-          <span>COMMAND CENTRE / OVERVIEW</span>
-          <button className="refresh" onClick={refresh}><RefreshCw size={16} /> Refresh</button>
+          <span>COMMAND CENTRE / {activeTitle}</span>
+          <button className="refresh" onClick={() => void refresh()}><RefreshCw size={15} /> Refresh data</button>
         </header>
+        <div className="content">
+          <section className="intro">
+            <p className="eyebrow">AUTONOMOUS INTELLIGENCE PLATFORM</p>
+            <h1>Trust, verified<span className="accent">.</span></h1>
+            <p>Research intelligence. Evidence integrity. Transparent verification.</p>
+          </section>
 
-        <section className="intro">
-          <p className="eyebrow">AUTONOMOUS INTELLIGENCE PLATFORM</p>
-          <h1>Trust, verified<span className="accent">.</span></h1>
-          <p>Research intelligence. Evidence integrity. On-chain verification.</p>
-        </section>
+          {notice && <div className="notice"><CheckCircle2 size={17} /> <span>{notice}</span></div>}
+          {error && <div className="alert"><AlertCircle size={17} /> <span>{error}</span></div>}
 
-        <section className="hero">
-          <div className="hero-text">
-            <p className="eyebrow">TAS INTELLIGENCE CORE</p>
-            <h2>From information<br />to <span className="accent">verifiable truth.</span></h2>
-            <p>Coordinate intelligent agents, investigate claims and build verifiable evidence records.</p>
-            <div className="hero-tag">? NETWORK VISUALIZATION ACTIVE</div>
-          </div>
-          <div className="scene"><Canvas camera={{ position: [0, 0, 5] }}><Core /></Canvas></div>
-        </section>
+          {page === 'overview' && <>
+            <section className="hero">
+              <div className="hero-text">
+                <p className="eyebrow">TAS INTELLIGENCE CORE</p>
+                <h2>From information<br />to <span className="accent">verifiable evidence.</span></h2>
+                <p>Coordinate research agents, preserve source material and create integrity fingerprints that can be independently checked.</p>
+                <button className="primary-button" onClick={() => setPage('research')}><Sparkles size={16} /> Start an investigation <ArrowUpRight size={15} /></button>
+                <div className="hero-tag"><span className="status-dot online" /> RESEARCH + INTEGRITY PIPELINE</div>
+              </div>
+              <div className="scene"><Canvas camera={{ position: [0, 0, 5] }}><Core /></Canvas></div>
+            </section>
+            <section className="metrics">
+              <Metric label="BACKEND STATUS" value={status} detail="FastAPI connectivity" good={status === 'ONLINE'} />
+              <Metric label="INVESTIGATIONS" value={String(investigations.length)} detail="Local database records" />
+              <Metric label="FINGERPRINTED" value={String(verifiedCount)} detail="SHA-256 records in local DB" />
+            </section>
+            <section className="panel split-panel">
+              <div><p className="eyebrow">SYSTEM INTEGRITY</p><h2>Local records are not on-chain records.</h2><p className="muted">TAS currently stores investigations and fingerprints in its local SQLite database. A blockchain status is only confirmed after a successful wallet transaction and an independent Gno.land query.</p></div>
+              <div className="chain-state"><span className="chain-indicator" /> <strong>CHAIN SUBMISSION</strong><b>NOT VERIFIED</b><small>Wallet submission is a separate step.</small></div>
+            </section>
+          </>}
 
-        <section className="metrics">
-          <div className="metric"><span>BACKEND STATUS</span><strong className={status === 'ONLINE' ? 'good' : ''}>{status}</strong><small>FastAPI connectivity</small></div>
-          <div className="metric"><span>INVESTIGATIONS</span><strong>{investigations}</strong><small>Registered records</small></div>
-          <div className="metric"><span>VERIFICATION</span><strong>READY</strong><small>Evidence API</small></div>
-        </section>
+          {page === 'research' && <section className="panel">
+            <div className="section-heading"><div><p className="eyebrow">AGENT WORKFLOW</p><h2>Research console</h2><p className="muted">Search public sources and retrieve readable source material for review.</p></div><Search size={22} /></div>
+            <form onSubmit={runResearch} className="stack-form">
+              <label htmlFor="question">RESEARCH QUESTION</label>
+              <textarea id="question" value={question} onChange={event => setQuestion(event.target.value)} placeholder="Enter a claim or question for TAS to investigate..." minLength={5} maxLength={2000} />
+              <div className="form-footer"><span className="muted">{question.length}/2000 characters</span><button className="primary-button" disabled={busy || question.trim().length < 5}>{busy ? <><LoaderCircle className="spin" size={16} /> Researching...</> : <><Search size={16} /> Run research</>}</button></div>
+            </form>
+            {research && <div className="research-output">
+              <div className="result-heading"><div><p className="eyebrow">RESEARCH RESULT</p><h3>{research.status || 'Completed'}</h3></div><span className="result-count">{research.retrieved_source_count ?? 0} / {research.source_count ?? sourceCount} retrieved</span></div>
+              <p className="research-question">{research.question}</p>
+              <div className="mini-metrics"><span>Search results <b>{research.search_result_count ?? 0}</b></span><span>Sources found <b>{sourceCount}</b></span><span>Pages retrieved <b>{research.retrieved_source_count ?? 0}</b></span></div>
+              {(research.sources || []).map((source, index) => <article className="source-card" key={source.url + index}>
+                <div className="source-top"><span className={source.retrieval_status === 'success' ? 'source-state success' : 'source-state'}>{source.retrieval_status || 'unknown'}</span><span className="muted">SOURCE {String(index + 1).padStart(2, '0')}</span></div>
+                <h4>{source.title || 'Untitled source'}</h4>
+                <a href={source.url} target="_blank" rel="noreferrer">{source.url} <ExternalLink size={13} /></a>
+                <p>{source.snippet || source.content?.slice(0, 420) || source.error || 'No readable source text was returned.'}</p>
+                {source.error && <small className="error-text">{source.error}</small>}
+              </article>)}
+              {!!research.errors?.length && <details className="error-details"><summary>Research warnings ({research.errors.length})</summary><ul>{research.errors.map((item, i) => <li key={i}>{item}</li>)}</ul></details>}
+              <div className="save-row"><p className="muted">Save successful source pages as a local investigation and generate SHA-256 fingerprints.</p><button className="primary-button" onClick={() => void saveResearch()} disabled={saving || !(research.sources || []).some(item => item.retrieval_status === 'success' && item.content)}>{saving ? <><LoaderCircle className="spin" size={16} /> Saving evidence...</> : <><FileCheck2 size={16} /> Save investigation + fingerprint</>}</button></div>
+            </div>}
+          </section>}
 
-        <section className="workspace">
-          <div className="section-heading"><div><p className="eyebrow">AGENT WORKFLOW</p><h2>Research console</h2></div><Search /></div>
-          <form onSubmit={research}>
-            <label>RESEARCH QUESTION</label>
-            <textarea value={question} onChange={e => setQuestion(e.target.value)} placeholder="Enter a claim or question for TAS to investigate..." />
-            <button className="submit" disabled={busy}>{busy ? 'Processing...' : 'Run research ?'}</button>
-          </form>
-          {result && <pre className="result">{result}</pre>}
-        </section>
+          {page === 'investigations' && <section className="panel">
+            <div className="section-heading"><div><p className="eyebrow">LOCAL DATABASE</p><h2>Investigations</h2><p className="muted">Research sessions stored by this TAS instance.</p></div><Network size={22} /></div>
+            {investigations.length ? <div className="table-wrap"><table><thead><tr><th>INVESTIGATION</th><th>RESEARCH QUESTION</th><th>STATUS</th><th>CREATED</th></tr></thead><tbody>
+              {investigations.map(item => <tr key={item.investigation_id}><td><strong>{item.investigation_id}</strong><small>{item.title}</small></td><td>{item.research_question}</td><td><span className="source-state success">{item.status}</span></td><td>{item.created_at ? new Date(item.created_at).toLocaleString() : '—'}</td></tr>)}
+            </tbody></table></div> : <EmptyState text="No investigations yet. Run research and save the retrieved sources to create your first record." onClick={() => setPage('research')} />}
+          </section>}
 
-        <footer>TAS · AUTONOMOUS AI INTELLIGENCE & ON-CHAIN VERIFICATION NETWORK</footer>
+          {page === 'evidence' && <section className="panel">
+            <div className="section-heading"><div><p className="eyebrow">INTEGRITY REGISTRY</p><h2>Evidence records</h2><p className="muted">Source records and locally stored SHA-256 fingerprints.</p></div><Fingerprint size={22} /></div>
+            {evidence.length ? <div className="evidence-list">{evidence.map(item => <article className="evidence-card" key={item.evidence_id}>
+              <div className="evidence-head"><div><span className="eyebrow">EVIDENCE ID</span><h4>{item.evidence_id}</h4></div><span className={item.fingerprint ? 'source-state success' : 'source-state'}>{item.fingerprint ? 'FINGERPRINTED' : 'NOT FINGERPRINTED'}</span></div>
+              <p>{item.claim}</p><a href={item.source_url} target="_blank" rel="noreferrer">{item.source_url} <ExternalLink size={13} /></a>
+              <div className="fingerprint"><span>SHA-256</span><code>{item.fingerprint || 'Not generated'}</code></div>
+              <div className="evidence-foot"><span>Investigation: {item.investigation_id}</span><span>Chain: {item.chain_status || 'not_submitted'}</span></div>
+            </article>)}</div> : <EmptyState text="No evidence has been registered. Run research and save an investigation to create fingerprinted evidence records." onClick={() => setPage('research')} />}
+            <p className="disclaimer"><AlertCircle size={14} /> A SHA-256 fingerprint detects changes when compared with a trusted stored value. It does not prove a claim is true or establish blockchain publication.</p>
+          </section>}
+          <footer>TAS · AUTONOMOUS AI INTELLIGENCE & ON-CHAIN VERIFICATION NETWORK</footer>
+        </div>
       </main>
     </div>
   )
 }
 
-export default App
+function Metric({ label, value, detail, good = false }: { label: string; value: string; detail: string; good?: boolean }) {
+  return <div className="metric"><span>{label}</span><strong className={good ? 'good' : ''}>{value}</strong><small>{detail}</small></div>
+}
 
+function EmptyState({ text, onClick }: { text: string; onClick: () => void }) {
+  return <div className="empty-state"><Database size={28} /><p>{text}</p><button className="secondary-button" onClick={onClick}><Plus size={15} /> Start research</button></div>
+}
+
+export default App
