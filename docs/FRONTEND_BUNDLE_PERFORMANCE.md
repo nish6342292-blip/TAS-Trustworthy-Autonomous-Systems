@@ -2,10 +2,25 @@
 
 ## Current strategy
 
-- The intelligence scene is already loaded with React `lazy()` and `Suspense`; keep the scene out of the initial dashboard path.
-- Vite 8 uses Rolldown. The build config uses `build.rolldownOptions.output.codeSplitting` to isolate React, Three.js / React Three Fiber, charting, and UI animation/icon dependencies.
+- The intelligence scene is loaded with React `lazy()` and `Suspense`; keep the scene out of the dashboard's initial component path.
+- Vite 8 uses Rolldown. The build config uses `build.rolldownOptions.output.codeSplitting` to create vendor groups for React, Three.js / React Three Fiber, charting, and UI dependencies.
 - CSS code splitting remains enabled so styles used by asynchronous chunks can load with those chunks.
-- The configuration does not raise or suppress bundle-size warnings.
+- Bundle-size warnings are intentionally retained. Do not hide a large chunk by increasing the warning threshold.
+
+## Latest CI build sample
+
+Measured from GitHub Actions run [49305007763](https://github.com/nish6342292-blip/TAS-Trustworthy-Autonomous-Systems/actions/runs/49305007763), commit `6217665f7a66db95bcd1f58d1b52f06dad73e345`:
+
+| Emitted file | Minified | Gzip |
+| --- | ---: | ---: |
+| `index-*.js` | 35.04 kB | 11.51 kB |
+| `react-vendor-*.js` | 218.22 kB | 68.14 kB |
+| `IntelligenceScene-*.js` | 2.39 kB | 0.95 kB |
+| `three-vendor-*.js` | 917.43 kB | 242.20 kB |
+| `index-*.css` | 7.98 kB | 2.55 kB |
+| `sha256.worker-*.js` | 0.34 kB | not reported |
+
+The build succeeded, but Vite still warns that the Three.js vendor chunk exceeds 500 kB minified. The split makes the 3D scene a separate lazy-loaded path, but the 3D dependency payload is still substantial. These emitted sizes alone do not prove which assets are downloaded on first paint; confirm the network waterfall in a browser.
 
 ## Validate locally
 
@@ -13,19 +28,21 @@ From Windows PowerShell:
 
 ```powershell
 Set-Location T:\frontend
+npm.cmd ci
 npm.cmd run build
+npm.cmd run preview -- --host 127.0.0.1
 ```
 
-Record the emitted chunk names and their minified / gzip sizes. Compare the initial entry chunks separately from the deferred 3D scene and vendor chunks. A successful build alone does not prove a performance improvement; compare before/after output and test the first dashboard render plus opening the 3D scene.
+Open the preview URL printed by Vite. Check the dashboard first, then open the 3D scene and inspect the browser Network panel. Confirm the Three.js chunk is requested only when the scene is needed, and check that WebGL fallback works.
 
 ## Follow-up optimization
 
-1. Use the emitted build report to identify the largest remaining modules.
-2. Avoid importing unused Drei helpers or full chart modules.
-3. Reduce scene geometry, material count, texture dimensions, and render-loop work based on profiling.
-4. Verify WebGL cleanup when the scene unmounts.
-5. Test on a low-end integrated-GPU laptop and a mobile viewport.
+1. Inspect the production Network waterfall and long tasks on a low-end integrated-GPU laptop and a mobile viewport.
+2. Profile the Three.js dependency graph before splitting it into more chunks; extra chunks can create extra requests and dependency waterfalls.
+3. Avoid unused Drei helpers or full chart imports.
+4. Reduce scene geometry, material count, texture dimensions, and render-loop work only when profiling identifies them as bottlenecks.
+5. Verify WebGL resource cleanup when the scene unmounts.
 
 ## Honest status
 
-This change introduces a Vite 8 / Rolldown chunking strategy. Its actual size and runtime impact must be measured with a local production build; no reduction percentage is claimed here.
+The Vite configuration and CI production build pass. The CI run reports 55 backend tests passed and the frontend build succeeded. The remaining 917.43 kB minified Three.js vendor chunk is a known warning, not a fixed issue. Local browser smoke testing and a measured before/after comparison are still required before claiming a runtime or bundle-size improvement.
