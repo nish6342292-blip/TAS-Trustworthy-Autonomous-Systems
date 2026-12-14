@@ -237,11 +237,19 @@ async def register_evidence(request: EvidenceRequest):
 
         return {
             **result,
+            "fingerprint": saved["fingerprint"],
+            "algorithm": saved["algorithm"],
             "database": "saved"
         }
 
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error))
+
+
+@app.get("/api/evidence/integrity-audit")
+async def evidence_integrity_audit():
+    """Read-only integrity audit of all locally stored evidence."""
+    return tas_database.audit_evidence_integrity()
 
 
 @app.get("/api/investigations/{investigation_id}/evidence")
@@ -281,14 +289,28 @@ async def verify_evidence(request: VerificationRequest):
             evidence
         )
 
-        stored = tas_database.store_fingerprint(
-            evidence_id=evidence_id,
-            algorithm=result["algorithm"],
-            fingerprint=result["fingerprint"]
-        )
+        try:
+            stored = tas_database.store_fingerprint(
+                evidence_id=evidence_id,
+                algorithm=result["algorithm"],
+                fingerprint=result["fingerprint"]
+            )
+            verification_mode = "new_fingerprint_stored"
+
+        except ValueError as error:
+            if "already has a trusted fingerprint" not in str(error):
+                raise
+
+            stored = tas_database.verify_fingerprint(
+                evidence_id=evidence_id,
+                submitted_fingerprint=result["fingerprint"]
+            )
+            verification_mode = "existing_fingerprint_compared"
 
         return {
             **result,
+            "verified": stored.get("verified", False),
+            "verification_mode": verification_mode,
             "database": stored
         }
 
