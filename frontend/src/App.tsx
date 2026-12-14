@@ -3,9 +3,10 @@ import type { ReactNode } from 'react'
 import {
   Activity, AlertCircle, CheckCircle2, Database, ExternalLink, FileCheck2,
   Fingerprint, LoaderCircle, Network, RefreshCw, Search, ShieldCheck,
-  Plus, ArrowUpRight
+  Plus, ArrowUpRight, Sparkles, Wallet
 } from 'lucide-react'
 import './App.css'
+import { inspectAdena, type AdenaSnapshot } from './integrations/adena'
 
 const IntelligenceScene = lazy(() => import('./IntelligenceScene'))
 
@@ -18,6 +19,13 @@ type Source = {
   retrieval_status?: string
   error?: string | null
   provider?: string
+  source_id?: string
+  relevance_score?: number
+  relevance_reason?: string
+  source_type?: string
+  canonical_url?: string
+  retrieved_at?: string
+  content_sha256?: string
 }
 type ResearchResult = {
   status?: string
@@ -83,14 +91,27 @@ async function api<T>(path: string, init?: RequestInit): Promise<T> {
 function App() {
   const [page, setPage] = useState<Page>('overview')
   const [status, setStatus] = useState('CHECKING')
+  const [walletStatus, setWalletStatus] = useState<AdenaSnapshot | null>(null)
+  const [walletBusy, setWalletBusy] = useState(false)
   const [investigations, setInvestigations] = useState<Investigation[]>([])
   const [evidence, setEvidence] = useState<Evidence[]>([])
   const [question, setQuestion] = useState('')
   const [research, setResearch] = useState<ResearchResult | null>(null)
+  const [analysis, setAnalysis] = useState<{ provider?: string; model?: string | null; is_ai_generated?: boolean; analysis_status?: string; summary?: string; claims?: Array<{ claim: string; source_ids: string[]; stance: string; explanation: string }>; limitations?: string[] } | null>(null)
+  const [analyzing, setAnalyzing] = useState(false)
   const [busy, setBusy] = useState(false)
   const [saving, setSaving] = useState(false)
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
+
+  async function inspectWallet() {
+    setWalletBusy(true)
+    try {
+      setWalletStatus(await inspectAdena())
+    } finally {
+      setWalletBusy(false)
+    }
+  }
 
   const refresh = useCallback(async () => {
     try {
@@ -125,6 +146,7 @@ function App() {
     setError('')
     setNotice('')
     setResearch(null)
+    setAnalysis(null)
     try {
       const result = await api<ResearchResult>('/api/research', {
         method: 'POST',
@@ -136,6 +158,23 @@ function App() {
       setError(err instanceof Error ? err.message : 'Research request failed.')
     } finally {
       setBusy(false)
+    }
+  }
+
+  async function runAnalysis() {
+    if (!research || analyzing) return
+    setAnalyzing(true)
+    setError('')
+    try {
+      const result = await api<NonNullable<typeof analysis>>('/api/analysis', {
+        method: 'POST',
+        body: JSON.stringify({ question: research.question || question, sources: research.sources || [] }),
+      })
+      setAnalysis(result)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Analysis request failed.')
+    } finally {
+      setAnalyzing(false)
     }
   }
 
@@ -237,9 +276,10 @@ function App() {
       <main className="main-content">
         <header className="topbar">
           <span>COMMAND CENTRE / {activeTitle}</span>
-          <button className="refresh" onClick={() => void refresh()}><RefreshCw size={15} /> Refresh data</button>
+          <div className="topbar-actions"><button className="refresh" onClick={() => void inspectWallet()} disabled={walletBusy}><Wallet size={15} /> {walletBusy ? "Checking wallet..." : walletStatus?.connected ? "Wallet ready" : "Check Adena"}</button><button className="refresh" onClick={() => void refresh()}><RefreshCw size={15} /> Refresh data</button></div>
         </header>
         <div className="content">
+          {walletStatus && <div className="notice"><Wallet size={16} /><span>{walletStatus.error || (walletStatus.connected ? `Adena detected · ${walletStatus.address} · ${walletStatus.networkName || walletStatus.chainId || "network unknown"}. Read-only status; no transaction has been submitted.` : "Adena is available but no connected account was returned.")}</span></div>}
           <section className="intro">
             <p className="eyebrow">AUTONOMOUS INTELLIGENCE PLATFORM</p>
             <h1>Trust, verified<span className="accent">.</span></h1>
@@ -299,8 +339,11 @@ function App() {
                 <h4>{source.title || 'Untitled source'}</h4>
                 <a href={source.url} target="_blank" rel="noreferrer">{source.url} <ExternalLink size={13} /></a>
                 <p>{source.snippet || source.content?.slice(0, 420) || source.error || 'No readable source text was returned.'}</p>
+                {source.relevance_score !== undefined && <small className="muted">Relevance: {(source.relevance_score * 100).toFixed(1)}% · {source.source_type || 'unknown source type'} · {source.relevance_reason || 'heuristic score'}</small>}
                 {source.error && <small className="error-text">{source.error}</small>}
               </article>)}
+              <div className="save-row"><p className="muted">Run optional AI-assisted analysis. Model output is advisory and must cite retrieved source IDs.</p><button className="secondary-button" onClick={() => void runAnalysis()} disabled={analyzing || !(research.sources || []).some(item => item.retrieval_status === 'success')}>{analyzing ? <><LoaderCircle className="spin" size={16} /> Analyzing...</> : <><Sparkles size={16} /> Analyze sources</>}</button></div>
+              {analysis && <article className="source-card"><div className="source-top"><span className="source-state success">{analysis.analysis_status || 'analysis'}</span><span className="muted">{analysis.provider || 'analysis provider'}{analysis.model ? ` · ${analysis.model}` : ''}</span></div><h4>Evidence analysis (advisory)</h4><p>{analysis.summary}</p>{analysis.claims?.map((claim, i) => <div key={i}><strong>{claim.stance.toUpperCase()}</strong><p>{claim.claim}</p><small className="muted">Sources: {claim.source_ids.join(', ') || 'none'} · {claim.explanation}</small></div>)}{analysis.limitations?.map((item, i) => <small className="error-text" key={i}>{item}</small>)}</article>}
               {!!research.errors?.length && <details className="error-details"><summary>Research warnings ({research.errors.length})</summary><ul>{research.errors.map((item, i) => <li key={i}>{item}</li>)}</ul></details>}
               <div className="save-row"><p className="muted">Save successful source pages as a local investigation and generate SHA-256 fingerprints.</p><button className="primary-button" onClick={() => void saveResearch()} disabled={saving || !(research.sources || []).some(item => item.retrieval_status === 'success' && item.content)}>{saving ? <><LoaderCircle className="spin" size={16} /> Saving evidence...</> : <><FileCheck2 size={16} /> Save investigation + fingerprint</>}</button></div>
             </div>}
