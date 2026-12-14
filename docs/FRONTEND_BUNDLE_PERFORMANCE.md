@@ -9,11 +9,11 @@
 
 ## Latest CI build sample
 
-Measured from GitHub Actions run [49305007763](https://github.com/nish6342292-blip/TAS-Trustworthy-Autonomous-Systems/actions/runs/49305007763), commit `6217665f7a66db95bcd1f58d1b52f06dad73e345`:
+Measured from GitHub Actions run [49306476946](https://github.com/nish6342292-blip/TAS-Trustworthy-Autonomous-Systems/actions/runs/49306476946), commit `205a936eed4ff44c12fd1da5fc256c3f9fec72da`:
 
 | Emitted file | Minified | Gzip |
 | --- | ---: | ---: |
-| `index-*.js` | 35.04 kB | 11.51 kB |
+| `index-*.js` | 35.29 kB | 11.57 kB |
 | `react-vendor-*.js` | 218.22 kB | 68.14 kB |
 | `IntelligenceScene-*.js` | 2.39 kB | 0.95 kB |
 | `three-vendor-*.js` | 917.43 kB | 242.20 kB |
@@ -45,4 +45,4 @@ Open the preview URL printed by Vite. Check the dashboard first, then open the 3
 
 ## Honest status
 
-The Vite configuration and CI production build pass. The CI run reports 55 backend tests passed and the frontend build succeeded. The remaining 917.43 kB minified Three.js vendor chunk is a known warning, not a fixed issue. Local browser smoke testing and a measured before/after comparison are still required before claiming a runtime or bundle-size improvement.
+The Vite configuration, ESLint check, and CI production build pass. GitHub Actions reports 55 backend tests passed (one upstream Starlette/httpx deprecation warning) and the frontend lint/build steps succeeded. The remaining 917.43 kB minified Three.js vendor chunk is a known warning, not a fixed issue. The SHA-256 worker cleanup now resolves pending jobs if the worker errors or the component unmounts. Local browser smoke testing and a measured before/after comparison are still required before claiming a runtime or bundle-size improvement.
