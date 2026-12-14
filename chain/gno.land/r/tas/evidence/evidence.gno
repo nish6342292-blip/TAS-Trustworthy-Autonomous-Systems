@@ -1,7 +1,6 @@
 package evidence
 
 import (
-    "chain/runtime/unsafe"
     "encoding/hex"
     "sort"
 )
@@ -37,7 +36,7 @@ func Register(cur realm, evidenceID string, fingerprint string) {
     records[evidenceID] = EvidenceRecord{
         EvidenceID: evidenceID,
         Fingerprint: hex.EncodeToString(decoded),
-        RegisteredBy: unsafe.OriginCaller(),
+        RegisteredBy: cur.Previous().Address(),
     }
 }
 
