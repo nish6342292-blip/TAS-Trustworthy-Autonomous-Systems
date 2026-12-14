@@ -37,3 +37,23 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run build
+
+  gno:
+    name: Gno realm lint and tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: chain/gno.land/r/tas/evidence
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install pinned Gno toolchain
+        shell: bash
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/gnolang/gno/master/misc/install.sh | sh -s -- --version v1.8.1
+          echo "$HOME/.gno/bin" >> "$GITHUB_PATH"
+      - name: Verify Gno toolchain
+        run: gno version
+      - name: Lint realm package
+        run: gno lint ./...
+      - name: Run realm tests
+        run: gno test ./...
