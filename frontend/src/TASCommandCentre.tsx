@@ -8,6 +8,7 @@ type Investigation = { investigation_id: string; title: string; research_questio
 type Evidence = { evidence_id: string; investigation_id: string; claim: string; source_url: string; reliability: string; fingerprint?: string | null; chain_status?: string; created_at?: string }
 type AgentStatus = { status?: string; agents?: Record<string, string> }
 type ChainStatus = { configured?: boolean; reachable?: boolean; chain_id?: string | null; writes_enabled?: boolean; message?: string }
+type RegistryCheck = { evidence_id: string; exists_on_chain?: boolean; fingerprint_matches_on_chain?: boolean; network?: string; package_path?: string }
 type EventLine = { at: string; label: string; detail: string }
 type ResearchSource = { source_id: string; title: string; url: string; content?: string; snippet?: string; retrieval_status?: string; relevance_score?: number; relevance_reason?: string; source_type?: string; error?: string }
 type ContradictionResult = { status?: string; comparison?: string; potential_signal?: string; shared_terms?: string[]; explanation?: string; verified_contradiction?: boolean; analysis_method?: string; limitations?: string[] }
@@ -90,6 +91,9 @@ export default function TASCommandCentre() {
   const [health, setHealth] = useState<Health | null>(null)
   const [agents, setAgents] = useState<AgentStatus | null>(null)
   const [chain, setChain] = useState<ChainStatus | null>(null)
+  const [registryCheck, setRegistryCheck] = useState<RegistryCheck | null>(null)
+  const [registryBusy, setRegistryBusy] = useState(false)
+  const [registryError, setRegistryError] = useState('')
   const [investigations, setInvestigations] = useState<Investigation[]>([])
   const [evidence, setEvidence] = useState<Evidence[]>([])
   const [selected, setSelected] = useState('')
@@ -132,6 +136,21 @@ export default function TASCommandCentre() {
   }, [addEvent, selected])
   useEffect(() => { const id = window.setTimeout(() => void refresh(), 0); const timer = window.setInterval(() => void refresh(), 10000); return () => { window.clearTimeout(id); window.clearInterval(timer) } }, [refresh])
   useEffect(() => { const onKey = (event: KeyboardEvent) => { if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') { event.preventDefault(); setPaletteOpen(value => !value) } if (event.key === 'Escape') setPaletteOpen(false) }; window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey) }, [])
+  async function verifySelectedOnChain() {
+    if (!selectedEvidence || registryBusy) return
+    setRegistryBusy(true); setRegistryError(''); setRegistryCheck(null)
+    try {
+      const exists = await get<RegistryCheck>('/api/chain/registry/evidence/' + encodeURIComponent(selectedEvidence.evidence_id))
+      if (!exists.exists_on_chain) { setRegistryCheck(exists); addEvent('CHAIN CHECK', selectedEvidence.evidence_id + ' not found in configured Gno realm'); return }
+      if (!selectedEvidence.fingerprint || !/^[a-f0-9]{64}$/i.test(selectedEvidence.fingerprint)) { setRegistryCheck(exists); setRegistryError('Evidence exists on-chain, but this local record has no valid SHA-256 fingerprint to compare.'); return }
+      const response = await fetch(API + '/api/chain/registry/verify', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ evidence_id: selectedEvidence.evidence_id, fingerprint: selectedEvidence.fingerprint }) })
+      const body = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error(body.detail || 'On-chain fingerprint verification failed')
+      setRegistryCheck({ ...exists, ...body })
+      addEvent('CHAIN VERIFY', body.fingerprint_matches_on_chain ? 'On-chain fingerprint matched for ' + selectedEvidence.evidence_id : 'Fingerprint mismatch for ' + selectedEvidence.evidence_id)
+    } catch (error) { setRegistryError(error instanceof Error ? error.message : 'On-chain registry query failed'); addEvent('CHAIN CHECK', 'Registry query unavailable · no verification claim made') }
+    finally { setRegistryBusy(false) }
+  }
   const selectedEvidence = evidence.find(item => item.evidence_id === selected) || null
   const leaves = useMemo(() => evidence.map(item => item.fingerprint).filter((value): value is string => !!value && /^[a-f0-9]{64}$/i.test(value)), [evidence])
   const selectedLeafIndex = Math.max(0, leaves.indexOf(selectedEvidence?.fingerprint || ''))
