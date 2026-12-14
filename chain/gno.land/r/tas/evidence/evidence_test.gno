@@ -275,3 +275,66 @@ func TestRegisterRequiresUserTransaction(cur realm, t *testing.T) {
         t.Error("registration should reject calls without a user transaction")
     }
 }
+
+func assertCrossPanic(t *testing.T, fn func(), expected string) {
+	r := revive(fn)
+	if r == nil {
+		t.Errorf("expected cross-realm panic: %s", expected)
+		return
+	}
+
+	actual := ""
+	if err, ok := r.(error); ok {
+		actual = err.Error()
+	} else if message, ok := r.(string); ok {
+		actual = message
+	} else {
+		actual = "unsupported panic type"
+	}
+
+	if actual != expected {
+		t.Errorf("expected panic %q, got %q", expected, actual)
+	}
+}
+
+func TestRegisterRejectsEmptyEvidenceID(cur realm, t *testing.T) {
+	caller := address("g1tasemptyid")
+	testing.SetOriginCaller(caller)
+	testing.SetRealm(testing.NewUserRealm(caller))
+
+	fingerprint := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
+	assertCrossPanic(t, func() { Register(cross(cur), "", fingerprint) }, "evidence ID cannot be empty")
+}
+
+func TestRegisterRejectsInvalidFingerprintLength(cur realm, t *testing.T) {
+	caller := address("g1tasbadlength")
+	testing.SetOriginCaller(caller)
+	testing.SetRealm(testing.NewUserRealm(caller))
+
+	assertCrossPanic(t, func() { Register(cross(cur), "TAS-BAD-LENGTH-001", "0123456789abcdef") }, "fingerprint must be a 64-character SHA-256 hash")
+}
+
+func TestRegisterRejectsInvalidHexFingerprint(cur realm, t *testing.T) {
+	caller := address("g1tasbadhex")
+	testing.SetOriginCaller(caller)
+	testing.SetRealm(testing.NewUserRealm(caller))
+
+	invalidFingerprint := "zzzzzzzz" + "zzzzzzzz" + "zzzzzzzz" + "zzzzzzzz" +
+		"zzzzzzzz" + "zzzzzzzz" + "zzzzzzzz" + "zzzzzzzz"
+
+	assertCrossPanic(t, func() { Register(cross(cur), "TAS-BAD-HEX-001", invalidFingerprint) }, "fingerprint must contain valid hexadecimal characters")
+}
+
+func TestRegisterRejectsDuplicateEvidenceID(cur realm, t *testing.T) {
+	caller := address("g1tasduplicate")
+	testing.SetOriginCaller(caller)
+	testing.SetRealm(testing.NewUserRealm(caller))
+
+	fingerprint := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	evidenceID := "TAS-DUPLICATE-001"
+
+	Register(cross(cur), evidenceID, fingerprint)
+
+	assertCrossPanic(t, func() { Register(cross(cur), evidenceID, fingerprint) }, "evidence ID already registered")
+}
