@@ -3,12 +3,13 @@ import type { ReactNode } from 'react'
 import {
   Activity, AlertCircle, CheckCircle2, Database, ExternalLink, FileCheck2,
   Fingerprint, LoaderCircle, Network, RefreshCw, Search, ShieldCheck,
-  Plus, ArrowUpRight, Sparkles, Wallet
+  Plus, ArrowUpRight, Sparkles, Wallet, RadioTower, Cpu
 } from 'lucide-react'
 import './App.css'
 import { inspectAdena, type AdenaSnapshot } from './integrations/adena'
 
 const IntelligenceScene = lazy(() => import('./IntelligenceScene'))
+const OperationalMap = lazy(() => import('./OperationalMap'))
 
 type Page = 'overview' | 'research' | 'investigations' | 'evidence'
 type Source = {
@@ -44,6 +45,8 @@ type Investigation = {
   status: string
   created_at?: string
 }
+type AgentHealth = { status?: string; agents?: Record<string, string> }
+type ChainHealth = { configured?: boolean; reachable?: boolean; chain_id?: string | null; writes_enabled?: boolean; message?: string; realm_submission?: string }
 type Evidence = {
   evidence_id: string
   investigation_id: string
@@ -92,6 +95,8 @@ function App() {
   const [page, setPage] = useState<Page>('overview')
   const [status, setStatus] = useState('CHECKING')
   const [walletStatus, setWalletStatus] = useState<AdenaSnapshot | null>(null)
+  const [agentHealth, setAgentHealth] = useState<AgentHealth | null>(null)
+  const [chainHealth, setChainHealth] = useState<ChainHealth | null>(null)
   const [walletBusy, setWalletBusy] = useState(false)
   const [investigations, setInvestigations] = useState<Investigation[]>([])
   const [evidence, setEvidence] = useState<Evidence[]>([])
@@ -115,10 +120,14 @@ function App() {
 
   const refresh = useCallback(async () => {
     try {
-      const [health, items] = await Promise.all([
+      const [health, items, agents, chain] = await Promise.all([
         api<{ status: string }>('/health'),
         api<Investigation[]>('/api/investigations'),
+        api<AgentHealth>('/api/agents/status').catch(() => null),
+        api<ChainHealth>('/api/chain/status').catch(() => null),
       ])
+      setAgentHealth(agents)
+      setChainHealth(chain)
       setStatus(health.status === 'ok' ? 'ONLINE' : 'OFFLINE')
       setInvestigations(Array.isArray(items) ? items : [])
       const evidenceGroups = await Promise.all(
@@ -134,7 +143,8 @@ function App() {
   }, [])
 
   useEffect(() => {
-    void refresh()
+    // Defer the initial fetch so the effect synchronizes with the API asynchronously.
+    void Promise.resolve().then(() => refresh())
     const timer = window.setInterval(() => void refresh(), 15000)
     return () => window.clearInterval(timer)
   }, [refresh])
@@ -317,6 +327,45 @@ function App() {
                 <div className="workflow-step"><span className="workflow-icon"><ShieldCheck size={16} /></span><div><b>04 / VERIFY</b><small>Check integrity status</small></div></div>
               </div>
             </section>
+            <section className="ops-grid">
+              <div className="panel ops-map-panel">
+                <div className="ops-panel-heading">
+                  <div><p className="eyebrow">SPATIAL INTELLIGENCE / ANTIGRAVITY FIELD</p><h2>Signal topology</h2><p className="muted">An animated 3D view of the research-to-evidence network. Nodes represent system stages, not live geographic locations.</p></div>
+                  <span className="ops-live"><i /> VISUALIZER ACTIVE</span>
+                </div>
+                <div className="operational-map">
+                  <SceneErrorBoundary><Suspense fallback={<div className="map-loading"><LoaderCircle className="spin" size={20} /> INITIALIZING SPATIAL FIELD</div>}><OperationalMap /></Suspense></SceneErrorBoundary>
+                  <div className="map-overlay map-overlay-top"><span>NETWORK LAYER</span><b>01 — 07</b></div>
+                  <div className="map-overlay map-overlay-bottom"><span>AGENT NODES</span><b>SCHEMATIC / NOT GEOLOCATION</b></div>
+                </div>
+                <div className="map-legend"><span><i className="legend-dot cyan" /> Research</span><span><i className="legend-dot blue" /> Evidence</span><span><i className="legend-dot violet" /> Verification</span></div>
+              </div>
+              <div className="panel telemetry-panel">
+                <div className="ops-panel-heading"><div><p className="eyebrow">MISSION TELEMETRY</p><h2>Workflow tracker</h2><p className="muted">Status from the TAS API, refreshed with dashboard data.</p></div><RadioTower size={21} /></div>
+                <div className="tracker-list">
+                  <TrackerRow number="01" title="Research discovery" detail="Search and retrieve sources" state={agentHealth?.agents?.research || 'checking'} />
+                  <TrackerRow number="02" title="Evidence preservation" detail="Store source records" state={agentHealth?.agents?.evidence || 'checking'} />
+                  <TrackerRow number="03" title="Contradiction review" detail="Compare claims" state={agentHealth?.agents?.contradiction || 'checking'} />
+                  <TrackerRow number="04" title="Integrity verification" detail="Recompute SHA-256" state={agentHealth?.agents?.verification || 'checking'} />
+                </div>
+                <div className="chain-telemetry">
+                  <div><span className="eyebrow">GNO NETWORK</span><strong>{chainHealth?.reachable ? (chainHealth.chain_id || 'RPC REACHABLE') : 'NOT CONNECTED'}</strong></div>
+                  <span className={chainHealth?.reachable ? 'telemetry-state ready' : 'telemetry-state pending'}>{chainHealth?.reachable ? 'READ ONLY' : 'PENDING'}</span>
+                  <small>{chainHealth?.message || 'Waiting for RPC configuration. No transaction has been submitted.'}</small>
+                </div>
+              </div>
+            </section>
+            <section className="panel stack-panel">
+              <div className="ops-panel-heading"><div><p className="eyebrow">ENGINEERING STACK</p><h2>Built for verifiable intelligence</h2><p className="muted">Runtime technologies are separated from optional native extensions.</p></div><Cpu size={22} /></div>
+              <div className="stack-grid">
+                <StackTile name="React + TypeScript" layer="INTERACTIVE UI" status="ACTIVE" />
+                <StackTile name="Three.js / WebGL" layer="3D SPATIAL ENGINE" status="ACTIVE" />
+                <StackTile name="HTML5 + CSS" layer="PRESENTATION" status="ACTIVE" />
+                <StackTile name="Python + FastAPI" layer="AGENT API" status="ACTIVE" />
+                <StackTile name="Gno / Gno.land" layer="SMART CONTRACT REALM" status="INTEGRATION PENDING" />
+                <StackTile name="Go · C · C++" layer="OPTIONAL NATIVE ADAPTERS" status="NOT IN RUNTIME" />
+              </div>
+            </section>
             <section className="panel split-panel">
               <div><p className="eyebrow">SYSTEM INTEGRITY</p><h2>Local records are not on-chain records.</h2><p className="muted">TAS currently stores investigations and fingerprints in its local SQLite database. A blockchain status is only confirmed after a successful wallet transaction and an independent Gno.land query.</p></div>
               <div className="chain-state"><span className="chain-indicator" /> <strong>CHAIN SUBMISSION</strong><b>NOT VERIFIED</b><small>Wallet submission is a separate step.</small></div>
@@ -371,6 +420,20 @@ function App() {
       </main>
     </div>
   )
+}
+
+function TrackerRow({ number, title, detail, state }: { number: string; title: string; detail: string; state: string }) {
+  const ready = /ready|operational|online|active/i.test(state)
+  return <div className="tracker-row">
+    <span className="tracker-number">{number}</span>
+    <div className="tracker-copy"><strong>{title}</strong><small>{detail}</small></div>
+    <span className={`tracker-status ${ready ? 'ready' : 'pending'}`}><i />{state.toUpperCase()}</span>
+  </div>
+}
+
+function StackTile({ name, layer, status }: { name: string; layer: string; status: string }) {
+  const active = status === 'ACTIVE'
+  return <div className="stack-tile"><span>{layer}</span><strong>{name}</strong><small className={active ? 'stack-active' : 'stack-planned'}>{status}</small></div>
 }
 
 function Metric({ label, value, detail, good = false }: { label: string; value: string; detail: string; good?: boolean }) {

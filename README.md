@@ -135,3 +135,14 @@ Without a key, keep `AI_PROVIDER=none`. Never commit credentials.
 ### Important blockchain boundary
 
 The Adena adapter currently performs read-only inspection. The Gno RPC adapter reads node status and transaction inclusion only. **Wallet transaction construction, realm deployment, and independent realm-record verification are not enabled by this code.** The exact package owner path, deployed realm API, target chain ID, and official hackathon network must be confirmed before adding a write path. Do not set `GNO_ENABLED=true` based on an RPC response alone.
+
+
+## Antigravity 3D command-centre interface
+
+The branch `feat/tas-antigravity-3d-command-centre` adds a responsive spatial intelligence dashboard:
+- An animated Three.js / React Three Fiber signal-topology field with floating agent nodes and connection paths.
+- A workflow tracker that reads the existing agent-status and Gno-chain-status APIs.
+- A technology-stack panel that distinguishes active runtime technologies from optional native adapters.
+- Responsive layouts, reduced-motion support, and a graceful 3D loading/error fallback.
+
+**Map semantics:** the 3D network is a schematic of TAS processing stages, not a geographic map or real-world location tracker. The workflow panel displays API-reported service states; it does not claim blockchain writes or realm verification. Go, C, and C++ are shown as optional future native-adapter technologies, not as existing production modules.
