@@ -43,7 +43,7 @@ API docs: http://127.0.0.1:8000/docs
 |---|---|---|
 | GET | `/health` | Backend health and configured environment |
 | GET | `/api/agents/status` | Agent readiness |
-| POST | `/api/research` | Search for sources and retrieve readable source content |
+| POST | `/api/research` | Search, retrieve, deduplicate, and relevance-rank public sources |\n| POST | `/api/analysis` | Optional Featherless-compatible advisory analysis with source-ID validation |\n| GET | `/api/chain/status` | Read-only Gno RPC node status; not proof of realm deployment |\n| GET | `/api/chain/transactions/{hash}` | Read-only transaction inclusion inspection; not proof of TAS record storage |
 | POST | `/api/investigations` | Create an investigation |
 | GET | `/api/investigations` | List local investigations |
 | GET | `/api/investigations/{id}` | Read one investigation |
@@ -101,3 +101,37 @@ npm run build
 - [ ] Publish a demo video and a reproducible deployment/verification walkthrough.
 
 **Deployment caution:** The checked-in realm manifest currently contains a different package owner path from the wallet address used in the Onyx deployment work. Reconcile the manifest and target network before submitting any package. Do not enable blockchain writes merely because the local API is healthy.
+
+
+## Integration implementation branch
+
+The branch `feat/tas-hackathon-full-integrations` adds:
+- Query-aware source relevance scoring, canonical URL deduplication, source-type hints, retrieval timestamps, content SHA-256 metadata, and explicit low-relevance filtering.
+- SSRF guardrails for non-HTTP URLs, localhost/private/reserved IP destinations, redirect re-validation, response-size limits, bounded redirects, and request timeouts.
+- An optional Featherless-compatible analysis endpoint (`POST /api/analysis`). Model output is schema-validated and may reference only source IDs supplied in the request. If no key is configured, the endpoint returns a clearly labelled deterministic fallback.
+- A read-only Adena inspection adapter in the frontend. It reads account/network status only; it does not sign or submit transactions.
+- Read-only Gno RPC node and transaction inspection endpoints. A successful transaction query is not treated as proof that the TAS realm contains the expected evidence fingerprint.
+
+### Optional Featherless configuration
+
+Add these values to your local, untracked `.env` only when you have a valid provider key:
+
+```dotenv
+AI_PROVIDER=featherless
+FEATHERLESS_BASE_URL=https://api.featherless.ai/v1
+FEATHERLESS_API_KEY=
+FEATHERLESS_MODEL=
+AI_TIMEOUT_SECONDS=35
+```
+
+Without a key, keep `AI_PROVIDER=none`. Never commit credentials.
+
+### New integration endpoints
+
+- `POST /api/analysis` with `{ "question": "...", "sources": [...] }`
+- `GET /api/chain/status`
+- `GET /api/chain/transactions/{64-character-hex-hash}`
+
+### Important blockchain boundary
+
+The Adena adapter currently performs read-only inspection. The Gno RPC adapter reads node status and transaction inclusion only. **Wallet transaction construction, realm deployment, and independent realm-record verification are not enabled by this code.** The exact package owner path, deployed realm API, target chain ID, and official hackathon network must be confirmed before adding a write path. Do not set `GNO_ENABLED=true` based on an RPC response alone.
