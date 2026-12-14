@@ -18,19 +18,41 @@ function useShaWorker() {
   const worker = useRef<Worker | null>(null)
   const pending = useRef(new Map<string, (value: string) => void>())
   useEffect(() => {
+    const pendingResolvers = pending.current
     const instance = new Worker(new URL('./workers/sha256.worker.ts', import.meta.url), { type: 'module' })
     worker.current = instance
     instance.onmessage = (event: MessageEvent<{ id: string; hash?: string; error?: string }>) => {
-      const resolve = pending.current.get(event.data.id)
-      if (resolve) { pending.current.delete(event.data.id); resolve(event.data.hash || 'ERROR: ' + (event.data.error || 'hash failed')) }
+      const resolve = pendingResolvers.get(event.data.id)
+      if (resolve) {
+        pendingResolvers.delete(event.data.id)
+        resolve(event.data.hash || 'ERROR: ' + (event.data.error || 'hash failed'))
+      }
     }
-    return () => { instance.terminate(); worker.current = null; pending.current.clear() }
+    instance.onerror = () => {
+      for (const resolve of pendingResolvers.values()) resolve('ERROR: worker failed')
+      pendingResolvers.clear()
+    }
+    return () => {
+      instance.terminate()
+      if (worker.current === instance) worker.current = null
+      for (const resolve of pendingResolvers.values()) resolve('ERROR: worker stopped')
+      pendingResolvers.clear()
+    }
   }, [])
   return useCallback((text: string) => new Promise<string>((resolve) => {
+    const instance = worker.current
+    if (!instance) {
+      resolve('ERROR: worker unavailable')
+      return
+    }
     const id = crypto.randomUUID()
     pending.current.set(id, resolve)
-    worker.current?.postMessage({ id, text })
-    if (!worker.current) resolve('ERROR: worker unavailable')
+    try {
+      instance.postMessage({ id, text })
+    } catch {
+      pending.current.delete(id)
+      resolve('ERROR: worker message failed')
+    }
   }), [])
 }
 async function buildMerkle(leaves: string[], selectedIndex: number) {
