@@ -12,6 +12,7 @@ STOP_WORDS = {
     "the", "their", "this", "to", "using", "was", "what", "when", "which",
     "with", "within", "why", "will", "about", "between", "identify", "compare",
     "research", "sources", "source", "credible", "real", "world", "case",
+    "run", "runs", "running", "race", "races", "5k", "event", "events",
     "studies", "study", "methods", "method", "strategies", "strategy",
 }
 PRIMARY_DOMAINS = (
