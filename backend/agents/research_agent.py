@@ -20,6 +20,10 @@ class ResearchAgent:
         "yandex": "https://yandex.com",
     }
 
+    def __init__(self):
+        self.name = "TAS Research Agent"
+        self.status = "ready"
+
     def search_web(self, question: str) -> list[dict[str, Any]]:
         errors: list[str] = []
 

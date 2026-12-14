@@ -50,6 +50,11 @@ class Evidence(Base):
     source_text = Column(Text, nullable=False)
     reliability = Column(String(50), default="unassessed", nullable=False)
     fingerprint = Column(String(64), nullable=True)
+    chain_status = Column(String(30), default="not_submitted", nullable=False)
+    chain_tx_hash = Column(String(128), nullable=True)
+    chain_height = Column(Integer, nullable=True)
+    chain_registered_by = Column(String(100), nullable=True)
+    chain_error = Column(Text, nullable=True)
     created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
 
     investigation = relationship(

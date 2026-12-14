@@ -1,5 +1,4 @@
-
-from pydantic_settings import BaseSettings, SettingsConfigDict
+﻿from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
@@ -7,6 +6,19 @@ class Settings(BaseSettings):
     APP_VERSION: str = "1.0.0"
     ENVIRONMENT: str = "development"
     CORS_ORIGINS: str = "http://localhost:5173,http://127.0.0.1:5173"
+
+    # Gno blockchain configuration
+    GNO_ENABLED: bool = False
+    GNO_RPC: str = "http://127.0.0.1:26657"
+    GNO_CHAIN_ID: str = "dev"
+    GNO_PACKAGE_PATH: str = (
+        "gno.land/r/g1jg8mtutu9khhfwc4nxmuhcpftf0pajdhfvsqf5/evidence"
+    )
+    GNO_WALLET_NAME: str = "tas-local-test"
+    GNO_GAS_WANTED: int = 10000000
+    GNO_GAS_FEE: str = "1000000ugnot"
+    GNO_BINARY: str = "gnokey"
+    GNO_TIMEOUT_SECONDS: int = 45
 
     model_config = SettingsConfigDict(
         env_file=".env",

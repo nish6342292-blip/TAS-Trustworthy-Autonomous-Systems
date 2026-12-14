@@ -213,4 +213,99 @@ class TASDatabaseService:
             }
 
 
+    def update_chain_status(
+        self,
+        evidence_id: str,
+        chain_status: str,
+        chain_tx_hash: str | None = None,
+        chain_height: int | None = None,
+        chain_registered_by: str | None = None,
+        chain_error: str | None = None
+    ):
+        allowed_statuses = {
+            "not_submitted",
+            "pending",
+            "confirmed",
+            "failed"
+        }
+
+        if chain_status not in allowed_statuses:
+            raise ValueError("Invalid blockchain status.")
+
+        with SessionLocal() as db:
+            record = db.query(Evidence).filter_by(
+                evidence_id=evidence_id
+            ).first()
+
+            if not record:
+                raise ValueError("Evidence does not exist.")
+
+            if record.chain_status == "confirmed":
+                if chain_status != "confirmed":
+                    raise ValueError(
+                        "Confirmed blockchain records cannot be downgraded."
+                    )
+
+                if (
+                    (chain_tx_hash is not None and chain_tx_hash != record.chain_tx_hash)
+                    or (chain_height is not None and chain_height != record.chain_height)
+                    or (
+                        chain_registered_by is not None
+                        and chain_registered_by != record.chain_registered_by
+                    )
+                ):
+                    raise ValueError(
+                        "Confirmed blockchain records cannot be modified."
+                    )
+
+            record.chain_status = chain_status
+
+            if chain_tx_hash is not None:
+                record.chain_tx_hash = chain_tx_hash
+
+            if chain_height is not None:
+                record.chain_height = chain_height
+
+            if chain_registered_by is not None:
+                record.chain_registered_by = chain_registered_by
+
+            record.chain_error = chain_error
+
+            db.commit()
+            db.refresh(record)
+
+            return {
+                "evidence_id": record.evidence_id,
+                "chain_status": record.chain_status,
+                "chain_tx_hash": record.chain_tx_hash,
+                "chain_height": record.chain_height,
+                "chain_registered_by": record.chain_registered_by,
+                "chain_error": record.chain_error
+            }
+
+    def get_evidence(self, evidence_id: str):
+        with SessionLocal() as db:
+            record = db.query(Evidence).filter_by(
+                evidence_id=evidence_id
+            ).first()
+
+            if not record:
+                return None
+
+            return {
+                "evidence_id": record.evidence_id,
+                "investigation_id": record.investigation_id,
+                "claim": record.claim,
+                "source_url": record.source_url,
+                "reliability": record.reliability,
+                "fingerprint": record.fingerprint,
+                "chain_status": record.chain_status,
+                "chain_tx_hash": record.chain_tx_hash,
+                "chain_height": record.chain_height,
+                "chain_registered_by": record.chain_registered_by,
+                "chain_error": record.chain_error,
+                "created_at": record.created_at.isoformat()
+            }
+
+
 tas_database = TASDatabaseService()
