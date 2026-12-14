@@ -49,7 +49,28 @@ Copy `.env.example` to `.env` and keep `GNO_ENABLED=false`. Configure the mainne
 
 Never put a mnemonic, seed phrase, private key, wallet password, or raw key file in `.env`, Git, screenshots, or chat. Keep signing inside Adena or the local `gnokey` key store.
 
-## 3. Validate the Gno package
+## 3. Inspect the public wallet address and mainnet balance
+
+In Windows PowerShell (or a supported terminal with the Gno CLI installed), list the public key addresses in your local keybase:
+
+```powershell
+gnokey version
+gnokey list
+```
+
+The output includes key names and public `g1…` addresses. Compare the address with the address segment inside `chain/gno.land/r/tas/evidence/gnomod.toml`. Do not share or paste any mnemonic, password, private key, exported key file, or recovery phrase.
+
+To make a read-only mainnet balance query, use the public address from `gnokey list`:
+
+```powershell
+$PublicAddress = Read-Host "Enter the public g1 address shown by gnokey list"
+gnokey query "bank/balances/$PublicAddress" -remote "https://rpc.gno.land:443"
+```
+
+Mainnet has no faucet, and not every genesis allocation is spendable: check the unlocked `ugnot` balance. If the manifest owner and the wallet address do not match, stop. Do not deploy under another account's address-based namespace.
+
+
+## 4. Validate the Gno package
 
 Use the official Gno toolchain. The official installer supports Linux and macOS; on Windows, the Gno docs direct users to WSL. If the tools are already installed, check their versions first.
 
@@ -65,7 +86,7 @@ gno test ./...
 
 Review `git diff` after formatting. Do not deploy unless lint and the realm tests pass. CI runs the pinned Gno toolchain against this package.
 
-## 4. Check mainnet funds and fees
+## 5. Check mainnet funds and fees
 
 A read-only balance query can confirm whether the signing address has funds:
 
@@ -77,7 +98,7 @@ Mainnet has no faucet. If the address has no spendable unlocked GNOT, stop here.
 
 Before signing an `addpkg` transaction, inspect the proposed package path, gas, storage deposit, chain ID, and signer in the wallet/CLI. Fee and storage-deposit estimates can change; the example values in generic tutorials are not a quote for this package or current mainnet conditions.
 
-## 5. Deploy only after the preflight passes
+## 6. Deploy only after the preflight passes
 
 The official Gno workflow uses one explicit `addpkg` transaction for the package directory and its `gnomod.toml`. It can also be submitted through the Gno Playground/Gnoweb flow using a compatible wallet such as Adena.
 
@@ -92,7 +113,7 @@ For this project:
 
 A wallet approval alone is not confirmation. Wait for the transaction to be included successfully and verify it against the same mainnet RPC.
 
-## 6. Register and independently verify an evidence record
+## 7. Register and independently verify an evidence record
 
 After the package is actually deployed and browsable:
 
