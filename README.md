@@ -61,6 +61,8 @@ Research results should retain source URLs, retrieval status, and the retrieved 
 
 ## Gno.land deployment checklist
 
+Read [the Gno mainnet deployment and verification runbook](docs/GNO_MAINNET_DEPLOYMENT.md) before configuring any mainnet transaction. A read-only mainnet RPC does not enable writes, and the package owner path must match the signing wallet.
+
 Before enabling blockchain submission:
 
 1. Confirm the target network and chain ID in the wallet.
@@ -70,7 +72,7 @@ Before enabling blockchain submission:
 5. Submit only after explicit wallet approval.
 6. Verify the transaction hash/height and query the package on the same network.
 
-The current backend defaults to `GNO_ENABLED=false`. The package path in `backend/config.py` must be reconciled with the actual deployment wallet before enabling it. Never treat a local database record or a frontend “READY” label as proof of an on-chain record.
+Copy `.env.example` to `.env` for the documented mainnet read-only settings; keep `GNO_ENABLED=false` until the realm owner, package path, wallet, and transaction path have been validated. The current backend defaults to `GNO_ENABLED=false`. The package path in `backend/config.py` must be reconciled with the actual deployment wallet before enabling it. Never treat a local database record or a frontend “READY” label as proof of an on-chain record.
 
 ## Security notes
 
