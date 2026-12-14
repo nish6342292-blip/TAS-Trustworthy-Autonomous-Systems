@@ -26,6 +26,9 @@ async def test_contradiction_review():
     )
     assert result["status"] == "completed"
     assert result["comparison"] == "requires_review"
+    assert result["potential_signal"] == "opposite_polarity_overlap"
+    assert "transparency" in result["shared_terms"]
+    assert result["analysis_method"] == "deterministic_lexical_screen"
     assert result["verified_contradiction"] is False
 
 
@@ -48,3 +51,20 @@ def test_orchestrator_status():
         status == "ready"
         for status in result["agents"].values()
     )
+
+
+@pytest.mark.asyncio
+async def test_contradiction_numeric_disagreement_is_only_a_review_signal():
+    result = await contradiction_agent.compare_claims(
+        "The system processed 120 requests.",
+        "The system processed 180 requests."
+    )
+    assert result["comparison"] == "requires_review"
+    assert result["potential_signal"] == "numeric_disagreement"
+    assert result["verified_contradiction"] is False
+
+
+@pytest.mark.asyncio
+async def test_contradiction_requires_both_claims():
+    with pytest.raises(ValueError):
+        await contradiction_agent.compare_claims("A claim with enough text", "")
