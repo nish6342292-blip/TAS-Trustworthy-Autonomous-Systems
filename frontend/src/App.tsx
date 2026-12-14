@@ -3,9 +3,10 @@ import type { ReactNode } from 'react'
 import {
   Activity, AlertCircle, CheckCircle2, Database, ExternalLink, FileCheck2,
   Fingerprint, LoaderCircle, Network, RefreshCw, Search, ShieldCheck,
-  Plus, ArrowUpRight, Sparkles
+  Plus, ArrowUpRight, Sparkles, Wallet
 } from 'lucide-react'
 import './App.css'
+import { inspectAdena, type AdenaSnapshot } from './integrations/adena'
 
 const IntelligenceScene = lazy(() => import('./IntelligenceScene'))
 
@@ -90,6 +91,8 @@ async function api<T>(path: string, init?: RequestInit): Promise<T> {
 function App() {
   const [page, setPage] = useState<Page>('overview')
   const [status, setStatus] = useState('CHECKING')
+  const [walletStatus, setWalletStatus] = useState<AdenaSnapshot | null>(null)
+  const [walletBusy, setWalletBusy] = useState(false)
   const [investigations, setInvestigations] = useState<Investigation[]>([])
   const [evidence, setEvidence] = useState<Evidence[]>([])
   const [question, setQuestion] = useState('')
@@ -100,6 +103,15 @@ function App() {
   const [saving, setSaving] = useState(false)
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
+
+  async function inspectWallet() {
+    setWalletBusy(true)
+    try {
+      setWalletStatus(await inspectAdena())
+    } finally {
+      setWalletBusy(false)
+    }
+  }
 
   const refresh = useCallback(async () => {
     try {
@@ -264,9 +276,10 @@ function App() {
       <main className="main-content">
         <header className="topbar">
           <span>COMMAND CENTRE / {activeTitle}</span>
-          <button className="refresh" onClick={() => void refresh()}><RefreshCw size={15} /> Refresh data</button>
+          <div className="topbar-actions"><button className="refresh" onClick={() => void inspectWallet()} disabled={walletBusy}><Wallet size={15} /> {walletBusy ? "Checking wallet..." : walletStatus?.connected ? "Wallet ready" : "Check Adena"}</button><button className="refresh" onClick={() => void refresh()}><RefreshCw size={15} /> Refresh data</button></div>
         </header>
         <div className="content">
+          {walletStatus && <div className="notice"><Wallet size={16} /><span>{walletStatus.error || (walletStatus.connected ? `Adena detected · ${walletStatus.address} · ${walletStatus.networkName || walletStatus.chainId || "network unknown"}. Read-only status; no transaction has been submitted.` : "Adena is available but no connected account was returned.")}</span></div>}
           <section className="intro">
             <p className="eyebrow">AUTONOMOUS INTELLIGENCE PLATFORM</p>
             <h1>Trust, verified<span className="accent">.</span></h1>
