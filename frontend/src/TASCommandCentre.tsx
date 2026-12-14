@@ -117,7 +117,7 @@ export default function TASCommandCentre() {
       if (!response.ok) throw new Error(body.detail || 'Research request failed')
       const returnedSources: ResearchSource[] = Array.isArray(body.sources) ? body.sources : []
       const count = returnedSources.length || Number(body.source_count || 0)
-      const readable = returnedSources.filter(source => source.retrieval_status === 'success' && typeof source.content === 'string' && source.content.length >= 5 && /^https?:\\/\\//i.test(source.url || ''))
+      const readable = returnedSources.filter(source => source.retrieval_status === 'success' && typeof source.content === 'string' && source.content.length >= 5 && /^https?:\/\//i.test(source.url || ''))
       setResearchSources(returnedSources)
       setSelectedSourceIds(readable.map(source => source.source_id))
       setPreserveMessage('')
@@ -128,7 +128,7 @@ export default function TASCommandCentre() {
     finally { setResearchBusy(false) }
   }
   async function preserveSelectedSources() {
-    const chosen = researchSources.filter(source => selectedSourceIds.includes(source.source_id) && source.retrieval_status === 'success' && typeof source.content === 'string' && source.content.length >= 5 && /^https?:\\/\\//i.test(source.url || ''))
+    const chosen = researchSources.filter(source => selectedSourceIds.includes(source.source_id) && source.retrieval_status === 'success' && typeof source.content === 'string' && source.content.length >= 5 && /^https?:\/\//i.test(source.url || ''))
     if (!chosen.length || preserveBusy) return
     setPreserveBusy(true); setPreserveMessage(''); setResearchError('')
     const investigationId = 'INV-' + crypto.randomUUID()
