@@ -1,4 +1,4 @@
-﻿import uuid
+import uuid
 
 from fastapi.testclient import TestClient
 
@@ -11,6 +11,9 @@ def test_health_endpoint():
     response = client.get("/health")
     assert response.status_code == 200
     assert response.json()["status"] == "ok"
+    assert response.json()["ai_engine"] in {"ready", "degraded"}
+    assert response.json()["chain_verification"] == "not_verified"
+    assert response.json()["blockchain"] in {"disabled", "configured_unverified"}
 
 
 def test_api_status():
