@@ -7,43 +7,6 @@ from typing import Any
 from backend.config import settings
 
 
-def _run_qeval(expression: str) -> str:
-    if not settings.GNO_RPC or not settings.GNO_PACKAGE_PATH:
-        raise RuntimeError("Gno read-only registry is not configured.")
-    command = [
-        settings.GNO_BINARY, "query", "vm/qeval",
-        "-data", expression, "-remote", settings.GNO_RPC,
-    ]
-    try:
-        result = asyncio.run(_run_subprocess(command))
-    except RuntimeError:
-        raise
-    if result.returncode != 0:
-        raise RuntimeError("Gno registry query failed: " + result.stderr[-1000:])
-    return result.stdout
-
-
-async def _run_subprocess(command: list[str]) -> Any:
-    process = await asyncio.create_subprocess_exec(
-        *command,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
-    )
-    try:
-        stdout, stderr = await asyncio.wait_for(
-            process.communicate(), timeout=settings.GNO_TIMEOUT_SECONDS
-        )
-    except TimeoutError:
-        process.kill()
-        await process.communicate()
-        raise RuntimeError("Gno registry query timed out.")
-    class Result:
-        returncode = process.returncode
-        stdout = stdout.decode("utf-8", errors="replace")
-        stderr = stderr.decode("utf-8", errors="replace")
-    return Result()
-
-
 def _expression(function: str, *args: str) -> str:
     # Only allow fixed exported read functions and JSON-escaped string literals.
     import json
