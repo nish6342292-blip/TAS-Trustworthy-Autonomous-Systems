@@ -2,7 +2,7 @@
 
 TAS is an autonomous research and evidence-integrity platform. It combines a FastAPI backend, a React/TypeScript dashboard, agent modules for research/evidence/contradiction analysis, a SQLite evidence store, and SHA-256 fingerprinting.
 
-> **Development status:** The local dashboard and FastAPI service have been started successfully in the developer environment. The dashboard has reported 26 investigation records. These are local application records, not proof of on-chain deployment. Gno.land submission is not yet verified.
+> **Development status:** The local dashboard and FastAPI service have been exercised successfully. Research retrieval returned three readable source pages in a sample run. Local investigations and fingerprints are not proof of on-chain deployment. Gno.land submission is not yet verified.
 
 ## Architecture
 
@@ -21,6 +21,8 @@ Run the backend from the repository root:
 ..venv\Scripts\Activate.ps1
 python -m uvicorn backend.main:app --reload --host 127.0.0.1 --port 8000
 ```
+
+If the virtual environment does not exist, create it with `python -m venv .venv` and install dependencies with `& ".\\.venv\\Scripts\\python.exe" -m pip install -r requirements.txt`. This direct interpreter invocation also avoids PowerShell script-policy issues.
 
 In a second PowerShell window, run the frontend:
 
@@ -76,3 +78,26 @@ The current backend defaults to `GNO_ENABLED=false`. The package path in `backen
 - Keep local credentials in an untracked `.env` file.
 - Treat search results and retrieved webpages as untrusted input.
 - Do not describe a research finding as verified truth solely because an agent returned it.
+
+
+## Quality gates
+
+The repository includes a GitHub Actions workflow that runs the Python test suite and the frontend production build for feature-branch pushes and pull requests. Run the same checks locally:
+
+```powershell
+& ".\\.venv\\Scripts\\python.exe" -m pytest -q
+cd frontend
+npm ci
+npm run build
+```
+
+## Hackathon verification checklist
+
+- [ ] Research results retain source URLs, retrieval status, and readable content.
+- [ ] Evidence is saved with a canonical SHA-256 fingerprint.
+- [ ] Verification recomputes the digest from the currently stored evidence, so database edits are detected.
+- [ ] Chain status remains unverified until a real transaction and independent Gno.land query are recorded.
+- [ ] Confirm the target network, account, package path, package source, gas and storage deposit before wallet approval.
+- [ ] Publish a demo video and a reproducible deployment/verification walkthrough.
+
+**Deployment caution:** The checked-in realm manifest currently contains a different package owner path from the wallet address used in the Onyx deployment work. Reconcile the manifest and target network before submitting any package. Do not enable blockchain writes merely because the local API is healthy.
