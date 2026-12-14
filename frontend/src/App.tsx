@@ -1,4 +1,5 @@
 import { Component, lazy, Suspense, useCallback, useEffect, useState } from 'react'
+import type { ReactNode } from 'react'
 import {
   Activity, AlertCircle, CheckCircle2, Database, ExternalLink, FileCheck2,
   Fingerprint, LoaderCircle, Network, RefreshCw, Search, ShieldCheck,
@@ -47,7 +48,7 @@ type Evidence = {
   created_at?: string
 }
 
-class SceneErrorBoundary extends Component<{ children: React.ReactNode }, { failed: boolean }> {
+class SceneErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
   state = { failed: false }
 
   static getDerivedStateFromError() {
