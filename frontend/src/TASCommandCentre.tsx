@@ -29,6 +29,8 @@ function useShaWorker() {
       }
     }
     instance.onerror = () => {
+      if (worker.current === instance) worker.current = null
+      instance.terminate()
       for (const resolve of pendingResolvers.values()) resolve('ERROR: worker failed')
       pendingResolvers.clear()
     }
