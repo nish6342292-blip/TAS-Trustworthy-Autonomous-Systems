@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from 'react'
-import { Canvas } from '@react-three/fiber'
-import { OrbitControls, Stars } from '@react-three/drei'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Canvas, useFrame } from '@react-three/fiber'
+import { Float, OrbitControls, Sparkles, Stars } from '@react-three/drei'
+import type { Group } from 'three'
 import {
   Activity, AlertCircle, CheckCircle2, Database, ExternalLink, FileCheck2,
   Fingerprint, LoaderCircle, Network, RefreshCw, Search, ShieldCheck,
@@ -48,15 +49,62 @@ type Evidence = {
 }
 
 function Core() {
+  const coreRef = useRef<Group>(null)
+  const orbitRef = useRef<Group>(null)
+
+  useFrame((state, delta) => {
+    if (coreRef.current) {
+      coreRef.current.rotation.y += delta * 0.13
+      coreRef.current.rotation.x = Math.sin(state.clock.elapsedTime * 0.18) * 0.08
+    }
+    if (orbitRef.current) orbitRef.current.rotation.z -= delta * 0.075
+  })
+
   return <>
-    <ambientLight intensity={1} />
-    <pointLight position={[3, 3, 3]} color="#35e8c4" intensity={3} />
-    <Stars count={850} />
-    <mesh>
-      <icosahedronGeometry args={[1.2, 2]} />
-      <meshStandardMaterial color="#12bda4" wireframe emissive="#087c70" />
-    </mesh>
-    <OrbitControls enableZoom={false} autoRotate />
+    <color attach="background" args={['#07141b']} />
+    <fog attach="fog" args={['#07141b', 5, 11]} />
+    <ambientLight intensity={0.75} />
+    <pointLight position={[3, 2, 3]} color="#4cebd0" intensity={24} distance={8} />
+    <pointLight position={[-3, -2, -2]} color="#2879a8" intensity={13} distance={7} />
+    <Stars radius={75} depth={35} count={1100} factor={2.2} saturation={0} fade speed={0.35} />
+    <Sparkles count={90} scale={4.2} size={2.1} speed={0.3} opacity={0.62} color="#5cebd0" />
+    <group ref={coreRef}>
+      <mesh>
+        <icosahedronGeometry args={[1.08, 2]} />
+        <meshStandardMaterial color="#1b8f86" emissive="#087b70" emissiveIntensity={0.75} wireframe roughness={0.28} metalness={0.7} />
+      </mesh>
+      <mesh>
+        <icosahedronGeometry args={[0.72, 1]} />
+        <meshPhysicalMaterial color="#9af8e4" emissive="#1bbba6" emissiveIntensity={0.55} transparent opacity={0.12} roughness={0.12} metalness={0.35} wireframe />
+      </mesh>
+      <mesh>
+        <sphereGeometry args={[0.18, 32, 32]} />
+        <meshBasicMaterial color="#b8fff1" />
+      </mesh>
+    </group>
+    <group ref={orbitRef}>
+      <mesh rotation={[Math.PI / 2.45, 0.25, 0]}>
+        <torusGeometry args={[1.62, 0.009, 8, 180]} />
+        <meshBasicMaterial color="#47ddc2" transparent opacity={0.72} />
+      </mesh>
+      <mesh rotation={[0.9, Math.PI / 2.7, 0.45]}>
+        <torusGeometry args={[1.9, 0.006, 8, 180]} />
+        <meshBasicMaterial color="#4d8fb1" transparent opacity={0.55} />
+      </mesh>
+      <Float speed={1.4} rotationIntensity={0.2} floatIntensity={0.25}>
+        <mesh position={[1.58, 0.3, 0.18]}>
+          <octahedronGeometry args={[0.075, 0]} />
+          <meshBasicMaterial color="#b1fff0" />
+        </mesh>
+      </Float>
+      <Float speed={1.1} rotationIntensity={0.3} floatIntensity={0.2}>
+        <mesh position={[-1.15, -0.95, 0.3]}>
+          <sphereGeometry args={[0.055, 20, 20]} />
+          <meshBasicMaterial color="#5c9fd1" />
+        </mesh>
+      </Float>
+    </group>
+    <OrbitControls enablePan={false} enableZoom={false} autoRotate autoRotateSpeed={0.22} minPolarAngle={Math.PI / 2.8} maxPolarAngle={Math.PI / 1.8} />
   </>
 }
 
@@ -243,7 +291,7 @@ function App() {
           {error && <div className="alert"><AlertCircle size={17} /> <span>{error}</span></div>}
 
           {page === 'overview' && <>
-            <section className="hero">
+            <section className="hero hero-command">
               <div className="hero-text">
                 <p className="eyebrow">TAS INTELLIGENCE CORE</p>
                 <h2>From information<br />to <span className="accent">verifiable evidence.</span></h2>
@@ -251,12 +299,24 @@ function App() {
                 <button className="primary-button" onClick={() => setPage('research')}><Sparkles size={16} /> Start an investigation <ArrowUpRight size={15} /></button>
                 <div className="hero-tag"><span className="status-dot online" /> RESEARCH + INTEGRITY PIPELINE</div>
               </div>
-              <div className="scene"><Canvas camera={{ position: [0, 0, 5] }}><Core /></Canvas></div>
+              <div className="scene"><div className="scene-grid" /><div className="scene-orbit-label scene-label-top"><span className="scene-pulse" /> INTELLIGENCE CORE <b>01</b></div><Canvas dpr={[1, 1.7]} gl={{ antialias: true, alpha: false }} camera={{ position: [0, 0, 5.2], fov: 42 }}><Core /></Canvas><div className="scene-orbit-label scene-label-bottom"><span>ENCRYPTED SIGNAL</span><i /> <span>LIVE VISUALIZATION</span></div></div>
             </section>
             <section className="metrics">
               <Metric label="BACKEND STATUS" value={status} detail="FastAPI connectivity" good={status === 'ONLINE'} />
               <Metric label="INVESTIGATIONS" value={String(investigations.length)} detail="Local database records" />
               <Metric label="FINGERPRINTED" value={String(verifiedCount)} detail="SHA-256 records in local DB" />
+            </section>
+            <section className="workflow-rail" aria-label="TAS evidence workflow">
+              <div className="workflow-heading"><span className="eyebrow">OPERATIONAL PIPELINE</span><span className="workflow-live"><i /> SYSTEM FLOW</span></div>
+              <div className="workflow-steps">
+                <div className="workflow-step"><span className="workflow-icon"><Search size={16} /></span><div><b>01 / RESEARCH</b><small>Discover public sources</small></div></div>
+                <span className="workflow-connector" />
+                <div className="workflow-step"><span className="workflow-icon"><Network size={16} /></span><div><b>02 / ANALYZE</b><small>Review source material</small></div></div>
+                <span className="workflow-connector" />
+                <div className="workflow-step"><span className="workflow-icon"><Fingerprint size={16} /></span><div><b>03 / PRESERVE</b><small>Fingerprint evidence</small></div></div>
+                <span className="workflow-connector" />
+                <div className="workflow-step"><span className="workflow-icon"><ShieldCheck size={16} /></span><div><b>04 / VERIFY</b><small>Check integrity status</small></div></div>
+              </div>
             </section>
             <section className="panel split-panel">
               <div><p className="eyebrow">SYSTEM INTEGRITY</p><h2>Local records are not on-chain records.</h2><p className="muted">TAS currently stores investigations and fingerprints in its local SQLite database. A blockchain status is only confirmed after a successful wallet transaction and an independent Gno.land query.</p></div>
