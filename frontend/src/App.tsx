@@ -156,13 +156,16 @@ function App() {
       })
       let saved = 0
       for (const source of usable.slice(0, 5)) {
-        const claim = (source.snippet || source.title || research.question || question).slice(0, 3000)
+        const claimCandidate = (source.snippet || source.title || research.question || question).slice(0, 3000)
+        const claim = claimCandidate.length >= 5
+          ? claimCandidate
+          : ('Research source for: ' + (research.question || question)).slice(0, 3000)
         const sourceText = (source.content || source.snippet || '').slice(0, 10000)
         const created = await api<{ evidence_id: string }>('/api/evidence', {
           method: 'POST',
           body: JSON.stringify({
             investigation_id: investigationId,
-            claim: claim.length >= 5 ? claim : 'Research source for: ' + (research.question || question),
+            claim,
             source_url: source.url,
             source_text: sourceText,
           }),
