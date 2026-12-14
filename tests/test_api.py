@@ -1,9 +1,13 @@
-﻿import uuid
+import uuid
 
 from fastapi.testclient import TestClient
 
 from backend.main import app
+from backend.models import initialize_models
 
+# TestClient without a context manager does not run FastAPI lifespan hooks.
+# Initialize the isolated CI database schema explicitly for these module tests.
+initialize_models()
 client = TestClient(app)
 
 
@@ -11,6 +15,9 @@ def test_health_endpoint():
     response = client.get("/health")
     assert response.status_code == 200
     assert response.json()["status"] == "ok"
+    assert response.json()["ai_engine"] in {"ready", "degraded"}
+    assert response.json()["chain_verification"] == "not_verified"
+    assert response.json()["blockchain"] in {"disabled", "configured_unverified"}
 
 
 def test_api_status():

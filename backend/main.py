@@ -1,4 +1,4 @@
-﻿from typing import Any
+from typing import Any
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException
@@ -9,6 +9,8 @@ from backend.config import settings
 from backend.agents.orchestrator import tas_orchestrator
 from backend.database_service import tas_database
 from backend.models import initialize_models
+from backend.services.ai_analysis import analyze_research
+from backend.services.gno_rpc import inspect_gno_transaction, read_gno_node_status
 
 
 app = FastAPI(
@@ -67,6 +69,11 @@ class VerificationRequest(BaseModel):
     evidence: dict[str, Any]
 
 
+class ResearchAnalysisRequest(BaseModel):
+    question: str = Field(min_length=5, max_length=2000)
+    sources: list[dict[str, Any]] = Field(default_factory=list, max_length=8)
+
+
 @app.get("/")
 async def root():
     return {
@@ -79,13 +86,23 @@ async def root():
 
 @app.get("/health")
 async def health():
+    agent_status = tas_orchestrator.get_status()
+    agent_states = agent_status.get("agents", {}).values()
+    agents_ready = bool(agent_status.get("agents")) and all(
+        state == "ready" for state in agent_states
+    )
+
     return {
         "status": "ok",
         "version": settings.APP_VERSION,
         "environment": settings.ENVIRONMENT,
-        "ai_engine": "initializing",
-        "blockchain": "pending",
-        "database": "sqlite"
+        "ai_engine": "ready" if agents_ready else "degraded",
+        "agents_ready": agents_ready,
+        "blockchain": "disabled" if not settings.GNO_ENABLED else "configured_unverified",
+        "blockchain_enabled": settings.GNO_ENABLED,
+        "chain_verification": "not_verified",
+        "database": "sqlite",
+        "ai_analysis": "configured" if settings.AI_PROVIDER.casefold() == "featherless" and bool(settings.FEATHERLESS_API_KEY) else "fallback",
     }
 
 
@@ -112,6 +129,28 @@ async def agent_status():
 async def run_research(request: ResearchRequest):
     try:
         return await tas_orchestrator.run_research(request.question)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+
+@app.post("/api/analysis")
+async def analyze_research_sources(request: ResearchAnalysisRequest):
+    return await analyze_research(request.question, request.sources)
+
+
+@app.get("/api/chain/status")
+async def chain_status():
+    return {
+        **(await read_gno_node_status()),
+        "writes_enabled": settings.GNO_ENABLED,
+        "realm_submission": "not_implemented_until_realm_deployment_is_validated",
+    }
+
+
+@app.get("/api/chain/transactions/{tx_hash}")
+async def chain_transaction(tx_hash: str):
+    try:
+        return await inspect_gno_transaction(tx_hash)
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error))
 

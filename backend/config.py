@@ -20,6 +20,13 @@ class Settings(BaseSettings):
     GNO_BINARY: str = "gnokey"
     GNO_TIMEOUT_SECONDS: int = 45
 
+    # Optional OpenAI-compatible Featherless analysis adapter
+    AI_PROVIDER: str = "none"
+    FEATHERLESS_BASE_URL: str = "https://api.featherless.ai/v1"
+    FEATHERLESS_API_KEY: str = ""
+    FEATHERLESS_MODEL: str = ""
+    AI_TIMEOUT_SECONDS: int = 35
+
     model_config = SettingsConfigDict(
         env_file=".env",
         extra="ignore"
