@@ -10,6 +10,7 @@ from backend.agents.orchestrator import tas_orchestrator
 from backend.database_service import tas_database
 from backend.models import initialize_models
 from backend.services.ai_analysis import analyze_research
+from backend.services.gno_rpc import inspect_gno_transaction, read_gno_node_status
 
 
 app = FastAPI(
@@ -135,6 +136,23 @@ async def run_research(request: ResearchRequest):
 @app.post("/api/analysis")
 async def analyze_research_sources(request: ResearchAnalysisRequest):
     return await analyze_research(request.question, request.sources)
+
+
+@app.get("/api/chain/status")
+async def chain_status():
+    return {
+        **(await read_gno_node_status()),
+        "writes_enabled": settings.GNO_ENABLED,
+        "realm_submission": "not_implemented_until_realm_deployment_is_validated",
+    }
+
+
+@app.get("/api/chain/transactions/{tx_hash}")
+async def chain_transaction(tx_hash: str):
+    try:
+        return await inspect_gno_transaction(tx_hash)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
 
 
 @app.post("/api/investigations")
