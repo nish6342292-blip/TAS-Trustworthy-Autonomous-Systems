@@ -5,7 +5,7 @@ import type { Group } from 'three'
 import {
   Activity, AlertCircle, CheckCircle2, Database, ExternalLink, FileCheck2,
   Fingerprint, LoaderCircle, Network, RefreshCw, Search, ShieldCheck,
-  Sparkles, Plus, ArrowUpRight
+  Plus, ArrowUpRight
 } from 'lucide-react'
 import './App.css'
 
