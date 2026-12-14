@@ -1,0 +1,128 @@
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Activity, BrainCircuit, Database, Fingerprint, FlaskConical, Network, Radio, Search, ShieldCheck, Wallet, Workflow } from 'lucide-react'
+import './TASCommandCentre.css'
+
+const IntelligenceScene = lazy(() => import('./IntelligenceScene'))
+type Health = { status?: string; ai_engine?: string; ai_analysis?: string; blockchain?: string; blockchain_enabled?: boolean; database?: string }
+type Investigation = { investigation_id: string; title: string; research_question: string; status: string; created_at?: string }
+type Evidence = { evidence_id: string; investigation_id: string; claim: string; source_url: string; reliability: string; fingerprint?: string | null; chain_status?: string; created_at?: string }
+type AgentStatus = { status?: string; agents?: Record<string, string> }
+type ChainStatus = { configured?: boolean; reachable?: boolean; chain_id?: string | null; writes_enabled?: boolean; message?: string }
+type EventLine = { at: string; label: string; detail: string }
+const API = import.meta.env.VITE_API_BASE_URL || ''
+async function get<T>(path: string): Promise<T> { const response = await fetch(API + path); if (!response.ok) throw new Error('API ' + response.status); return response.json() as Promise<T> }
+function useShaWorker() {
+  const worker = useRef<Worker | null>(null)
+  const pending = useRef(new Map<string, (value: string) => void>())
+  useEffect(() => {
+    const instance = new Worker(new URL('./workers/sha256.worker.ts', import.meta.url), { type: 'module' })
+    worker.current = instance
+    instance.onmessage = (event: MessageEvent<{ id: string; hash?: string; error?: string }>) => {
+      const resolve = pending.current.get(event.data.id)
+      if (resolve) { pending.current.delete(event.data.id); resolve(event.data.hash || 'ERROR: ' + (event.data.error || 'hash failed')) }
+    }
+    return () => { instance.terminate(); worker.current = null; pending.current.clear() }
+  }, [])
+  return useCallback((text: string) => new Promise<string>((resolve) => {
+    const id = crypto.randomUUID()
+    pending.current.set(id, resolve)
+    worker.current?.postMessage({ id, text })
+    if (!worker.current) resolve('ERROR: worker unavailable')
+  }), [])
+}
+function makeMerkle(leaves: string[]) {
+  if (!leaves.length) return { root: '', proof: [] as string[] }
+  let level = leaves.map(value => value.toLowerCase())
+  let index = 0
+  const proof: string[] = []
+  while (level.length > 1) {
+    const sibling = index % 2 === 0 ? level[index + 1] : level[index - 1]
+    if (sibling) proof.push(sibling)
+    const next: string[] = []
+    for (let i = 0; i < level.length; i += 2) next.push(level[i + 1] ? level[i] + level[i + 1] : level[i] + level[i])
+    index = Math.floor(index / 2)
+    level = next
+  }
+  return { root: level[0], proof }
+}
+export default function TASCommandCentre() {
+  const sha256 = useShaWorker()
+  const [health, setHealth] = useState<Health | null>(null)
+  const [agents, setAgents] = useState<AgentStatus | null>(null)
+  const [chain, setChain] = useState<ChainStatus | null>(null)
+  const [investigations, setInvestigations] = useState<Investigation[]>([])
+  const [evidence, setEvidence] = useState<Evidence[]>([])
+  const [selected, setSelected] = useState('')
+  const [question, setQuestion] = useState('')
+  const [researchBusy, setResearchBusy] = useState(false)
+  const [researchMessage, setResearchMessage] = useState('')
+  const [researchError, setResearchError] = useState('')
+  const [events, setEvents] = useState<EventLine[]>([])
+  const [tamperText, setTamperText] = useState('TAS evidence integrity demonstration: original byte sequence.')
+  const [expectedHash, setExpectedHash] = useState('')
+  const [actualHash, setActualHash] = useState('')
+  const [tamperBusy, setTamperBusy] = useState(false)
+  const [soundOn, setSoundOn] = useState(false)
+  const [paletteOpen, setPaletteOpen] = useState(false)
+  const [filter, setFilter] = useState('')
+  const online = health?.status === 'ok'
+  const addEvent = useCallback((label: string, detail: string) => setEvents(current => [{ at: new Date().toLocaleTimeString(), label, detail }, ...current].slice(0, 24)), [])
+  const refresh = useCallback(async () => {
+    try {
+      const [h, a, c, inv] = await Promise.all([get<Health>('/health'), get<AgentStatus>('/api/agents/status'), get<ChainStatus>('/api/chain/status'), get<Investigation[]>('/api/investigations')])
+      setHealth(h); setAgents(a); setChain(c); setInvestigations(Array.isArray(inv) ? inv : [])
+      const groups = await Promise.all((Array.isArray(inv) ? inv : []).map(item => get<Evidence[]>('/api/investigations/' + encodeURIComponent(item.investigation_id) + '/evidence').catch(() => [])))
+      const all = groups.flat()
+      setEvidence(all)
+      if (!selected && all[0]) setSelected(all[0].evidence_id)
+      addEvent('POLL', 'Backend snapshot refreshed · ' + all.length + ' evidence records')
+    } catch { setHealth({ status: 'offline' }); addEvent('LINK', 'FastAPI unreachable · live data unavailable') }
+  }, [addEvent, selected])
+  useEffect(() => { const id = window.setTimeout(() => void refresh(), 0); const timer = window.setInterval(() => void refresh(), 10000); return () => { window.clearTimeout(id); window.clearInterval(timer) } }, [refresh])
+  useEffect(() => { const onKey = (event: KeyboardEvent) => { if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') { event.preventDefault(); setPaletteOpen(value => !value) } if (event.key === 'Escape') setPaletteOpen(false) }; window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey) }, [])
+  const selectedEvidence = evidence.find(item => item.evidence_id === selected) || null
+  const leaves = useMemo(() => evidence.map(item => item.fingerprint).filter((value): value is string => !!value && /^[a-f0-9]{64}$/i.test(value)), [evidence])
+  const merkle = useMemo(() => makeMerkle(leaves), [leaves])
+  const agentsCount = Object.keys(agents?.agents || {}).length
+  async function runResearch(event: React.FormEvent) {
+    event.preventDefault(); if (question.trim().length < 5 || researchBusy) return
+    setResearchBusy(true); setResearchError(''); setResearchMessage('')
+    try {
+      const response = await fetch(API + '/api/research', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ question: question.trim() }) })
+      const body = await response.json()
+      if (!response.ok) throw new Error(body.detail || 'Research request failed')
+      const count = Array.isArray(body.sources) ? body.sources.length : Number(body.source_count || 0)
+      setResearchMessage('Research completed. ' + count + ' source result(s) returned. Save verified source records from the research workflow before treating them as preserved evidence.')
+      addEvent('RESEARCH', 'Research request completed · ' + count + ' source(s)')
+      await refresh()
+    } catch (error) { setResearchError(error instanceof Error ? error.message : 'Research failed') }
+    finally { setResearchBusy(false) }
+  }
+  async function runTamper() {
+    setTamperBusy(true)
+    try {
+      const original = await sha256(tamperText)
+      const mutated = tamperText.length ? tamperText.slice(0, -1) + String.fromCharCode(tamperText.charCodeAt(tamperText.length - 1) ^ 1) : 'x'
+      const changed = await sha256(mutated)
+      setExpectedHash(original); setActualHash(changed)
+      addEvent('INTEGRITY', original === changed ? 'Digest unchanged' : 'Browser-local tamper test detected a changed byte')
+    } finally { setTamperBusy(false) }
+  }
+  const filtered = investigations.filter(item => (item.title + ' ' + item.investigation_id).toLowerCase().includes(filter.toLowerCase()))
+  return <div className="tas-shell">
+    <aside className="tas-side"><div className="tas-brand"><span className="tas-brand-mark"><Network size={19}/></span><span>TAS<span style={{color:'var(--cyan)'}}> / </span>NETWORK</span></div><div className="tas-nav-label">INTELLIGENCE SYSTEMS</div><nav className="tas-nav" aria-label="Primary navigation"><button className="active"><Activity size={15}/> Command centre</button><button onClick={() => document.getElementById('research')?.scrollIntoView({behavior:'smooth'})}><Search size={15}/> Research console</button><button onClick={() => document.getElementById('evidence')?.scrollIntoView({behavior:'smooth'})}><Database size={15}/> Evidence registry</button><button onClick={() => document.getElementById('integrity')?.scrollIntoView({behavior:'smooth'})}><Fingerprint size={15}/> Integrity lab</button><button onClick={() => document.getElementById('chain')?.scrollIntoView({behavior:'smooth'})}><ShieldCheck size={15}/> Chain status</button></nav><div className="tas-side-foot">TAS INTELLIGENCE NETWORK<br/>BUILD · REAL API MODE<br/>POLL INTERVAL · 10 SEC</div></aside>
+    <main className="tas-main"><header className="tas-top"><span className="tas-kicker">AUTONOMOUS INTELLIGENCE / EVIDENCE INTEGRITY</span><span className="tas-status"><i className={'tas-dot ' + (online ? 'online' : '')}/>{online ? 'FASTAPI LINK · ONLINE' : 'FASTAPI LINK · OFFLINE'}</span></header>
+    <div className="tas-content"><section className="tas-head"><div><div className="tas-kicker">FIELD OPERATIONS / OVERVIEW</div><h1>Trust, verified.</h1><p>From information to verifiable evidence. Every state is grounded in the connected TAS API.</p></div><button className="tas-button" onClick={() => document.getElementById('research')?.scrollIntoView({behavior:'smooth'})}>＋ Start an investigation</button></section>
+    <section className="tas-grid" aria-label="Live platform metrics"><article className="tas-card"><div className="tas-stat-label">Investigations</div><div className="tas-stat-value">{investigations.length}</div><div className="tas-stat-note">Records returned by FastAPI</div></article><article className="tas-card"><div className="tas-stat-label">Evidence records</div><div className="tas-stat-value">{evidence.length}</div><div className="tas-stat-note">Stored evidence entries</div></article><article className="tas-card"><div className="tas-stat-label">SHA-256 fingerprints</div><div className="tas-stat-value">{leaves.length}</div><div className="tas-stat-note">Valid 64-character digests</div></article><article className="tas-card"><div className="tas-stat-label">Agents reported</div><div className="tas-stat-value">{agentsCount}</div><div className="tas-stat-note">{agents?.status || 'Awaiting agent status'}</div></article></section>
+    <section className="tas-layout"><article className="tas-card tas-scene-card"><div className="tas-scene-head"><strong>INTELLIGENCE CORE</strong><span>LIVE SPATIAL TELEMETRY · SCHEMATIC NETWORK</span></div><div className="tas-scene">{/* R3F scene uses a graceful static fallback */}<Suspense fallback={<div className="tas-scene-fallback">Initializing 3D intelligence core…</div>}><IntelligenceScene/></Suspense></div><div className="tas-scene-foot"><span>COLLECT → ANALYSE → PRESERVE → FINGERPRINT → VERIFY</span><span>WEBGL / FALLBACK ENABLED</span></div></article>
+    <article className="tas-card"><div className="tas-panel-title"><h2>Operational pipeline</h2><span className="tas-chip">API-OBSERVED</span></div><div className="tas-pipeline">{[['01','COLLECT','Research sources'],['02','ANALYSE','Agent orchestration'],['03','PRESERVE','Local evidence registry'],['04','FINGERPRINT','SHA-256 integrity'],['05','VERIFY','Comparison and chain review']].map(([n,title,desc])=><div className="tas-stage" key={n}><i/><div><b>{n} / {title}</b><small>{desc}</small></div></div>)}</div><div style={{marginTop:17}} className="tas-muted">The pipeline is a workflow map. Individual stage completion is shown only when the corresponding API operation returns a result.</div></article></section>
+    <section className="tas-lower"><article className="tas-card" id="research"><div className="tas-panel-title"><h2><FlaskConical size={15} style={{verticalAlign:'middle',marginRight:8,color:'var(--cyan)'}}/>Research console</h2><span className="tas-chip">FASTAPI</span></div><form className="tas-form" onSubmit={runResearch}><textarea aria-label="Research question" value={question} onChange={event=>setQuestion(event.target.value)} placeholder="Enter a focused research question…"/><button className="tas-button" disabled={researchBusy || question.trim().length<5}>{researchBusy?'Research running…':'Run research →'}</button></form>{researchMessage&&<p className="tas-muted" role="status">{researchMessage}</p>}{researchError&&<p className="tas-alert" role="alert">{researchError}</p>}</article>
+    <article className="tas-card" id="chain"><div className="tas-panel-title"><h2><Wallet size={15} style={{verticalAlign:'middle',marginRight:8,color:'var(--amber)'}}/>Gno network status</h2><span className="tas-chip">READ-ONLY</span></div><div className="tas-list"><div className="tas-row"><span>RPC configured</span><b>{chain?.configured?'YES':'NO'}</b></div><div className="tas-row"><span>Node reachable</span><b>{chain?.reachable?'YES':'NO'}</b></div><div className="tas-row"><span>Chain ID</span><b>{chain?.chain_id || 'NOT REPORTED'}</b></div><div className="tas-row"><span>Writes enabled</span><b style={{color:chain?.writes_enabled?'var(--green)':'var(--amber)'}}>{chain?.writes_enabled?'YES':'DISABLED'}</b></div></div><p className="tas-muted">{chain?.message || 'Waiting for chain status API.'} A healthy RPC response does not prove a TAS realm deployment.</p></article>
+    <article className="tas-card" id="evidence"><div className="tas-panel-title"><h2><Database size={15} style={{verticalAlign:'middle',marginRight:8,color:'var(--green)'}}/>Evidence registry</h2><span className="tas-chip">{evidence.length} RECORDS</span></div>{evidence.length===0?<p className="tas-muted">No evidence records are currently returned by the API. Run research and preserve source records to populate this registry.</p>:<><div className="tas-form"><select aria-label="Select evidence record" value={selected} onChange={event=>setSelected(event.target.value)} style={{background:'#060b13',color:'var(--ink)',border:'1px solid #253246',padding:10,borderRadius:6}}>{evidence.map(item=><option key={item.evidence_id} value={item.evidence_id}>{item.evidence_id} · {item.claim.slice(0,55)}</option>)}</select></div>{selectedEvidence&&<><p className="tas-muted">{selectedEvidence.claim}</p><div className="tas-hash">{selectedEvidence.fingerprint || 'No stored fingerprint for this record.'}</div><p className="tas-muted">Chain status: {selectedEvidence.chain_status || 'Not reported'}</p></>}</>}</article>
+    <article className="tas-card" id="integrity"><div className="tas-panel-title"><h2><Fingerprint size={15} style={{verticalAlign:'middle',marginRight:8,color:'var(--rose)'}}/>Tamper & Merkle lab</h2><span className="tas-chip">BROWSER SHA-256</span></div><p className="tas-muted">This isolated sandbox hashes the exact text below using Web Crypto in a Web Worker. It demonstrates byte-level change detection; it does not alter a stored evidence record.</p><textarea aria-label="Tamper demonstration text" value={tamperText} onChange={event=>setTamperText(event.target.value)} style={{width:'100%',minHeight:70,background:'#060b13',border:'1px solid #253246',color:'var(--ink)',padding:10,borderRadius:6}}/><button className="tas-button secondary" style={{marginTop:9}} onClick={()=>void runTamper()} disabled={tamperBusy}>{tamperBusy?'Hashing in worker…':'Mutate one byte & re-hash'}</button>{expectedHash&&<div style={{marginTop:12}}><div className="tas-stat-label">Original SHA-256</div><div className="tas-hash">{expectedHash}</div><div className="tas-stat-label" style={{marginTop:8}}>Mutated SHA-256</div><div className="tas-hash" style={{color:'var(--rose)'}}>{actualHash}</div><p className="tas-muted">{expectedHash===actualHash?'Digest matches':'Changed byte detected · digest mismatch'}</p></div>}<div style={{borderTop:'1px solid var(--line)',marginTop:13,paddingTop:12}}><div className="tas-stat-label">Merkle root · computed from stored fingerprints</div><div className="tas-hash">{merkle.root || 'Awaiting valid evidence fingerprints'}</div><div className="tas-proof">{merkle.proof.slice(0,4).map((hash,index)=><code key={index}>SIBLING {index+1}: {hash.slice(0,12)}…</code>)}</div><p className="tas-muted">Proof construction is a local binary-tree view over the returned fingerprints; no on-chain Merkle root is asserted.</p></div></article></section>
+    <section className="tas-lower"><article className="tas-card"><div className="tas-panel-title"><h2><BrainCircuit size={15} style={{verticalAlign:'middle',marginRight:8,color:'var(--cyan)'}}/>Agent telemetry</h2><span className="tas-chip">10S POLL</span></div>{Object.entries(agents?.agents||{}).length?Object.entries(agents?.agents||{}).map(([name,state])=><div className="tas-row" key={name}><span>{name}</span><b style={{color:state==='ready'?'var(--green)':'var(--amber)'}}>{state}</b></div>):<p className="tas-muted">Agent status unavailable.</p>}</article><article className="tas-card"><div className="tas-panel-title"><h2><Radio size={15} style={{verticalAlign:'middle',marginRight:8,color:'var(--cyan)'}}/>Live operations feed</h2><span className="tas-chip">POLL EVENTS</span></div><div className="tas-feed" aria-live="polite">{events.map((event,index)=><div className="tas-event" key={index}><time>{event.at}</time><span><b>{event.label}</b> · {event.detail}</span></div>)}</div><p className="tas-muted">This branch uses 10-second API polling. The backend currently exposes no SSE/WebSocket event stream.</p></article></section>
+    <footer className="tas-footer">TAS INTELLIGENCE NETWORK · INTEGRITY IS COMPUTED, NOT ASSUMED</footer></div></main>
+    {paletteOpen&&<div role="dialog" aria-modal="true" aria-label="Command palette" onClick={()=>setPaletteOpen(false)} style={{position:'fixed',inset:0,zIndex:30,background:'#02040bd9',display:'grid',placeItems:'start center',paddingTop:'18vh'}}><div className="tas-card" onClick={event=>event.stopPropagation()} style={{width:'min(560px,92vw)'}}><div className="tas-panel-title"><h2>Command palette</h2><span className="tas-chip">ESC TO CLOSE</span></div><input autoFocus value={filter} onChange={event=>setFilter(event.target.value)} placeholder="Search investigations…" style={{width:'100%',padding:12,background:'#050a12',border:'1px solid var(--line)',color:'var(--ink)',borderRadius:6}}/><div style={{marginTop:12,maxHeight:260,overflow:'auto'}}>{filtered.map(item=><button key={item.investigation_id} onClick={()=>{setPaletteOpen(false);document.getElementById('evidence')?.scrollIntoView({behavior:'smooth'})}} style={{width:'100%',display:'block',textAlign:'left',padding:11,background:'transparent',border:0,borderBottom:'1px solid var(--line)',color:'var(--ink)'}}><b>{item.title}</b><div className="tas-muted">{item.investigation_id}</div></button>)}</div></div></div>}
+    <button aria-label={soundOn?'Mute interface sounds':'Enable interface sounds'} onClick={()=>setSoundOn(value=>!value)} title="Sound preference (sound engine not connected)" style={{position:'fixed',right:16,bottom:16,zIndex:10,background:'#0c1420',color:'#9fb0c5',border:'1px solid var(--line)',borderRadius:30,padding:'9px 12px',fontSize:10}}>{soundOn?'SOUND ON':'SOUND OFF'}</button>
+  </div>
+}
