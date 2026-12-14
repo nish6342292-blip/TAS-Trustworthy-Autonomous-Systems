@@ -1,4 +1,4 @@
-﻿from typing import Any
+from typing import Any
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException
@@ -79,12 +79,21 @@ async def root():
 
 @app.get("/health")
 async def health():
+    agent_status = tas_orchestrator.get_status()
+    agent_states = agent_status.get("agents", {}).values()
+    agents_ready = bool(agent_status.get("agents")) and all(
+        state == "ready" for state in agent_states
+    )
+
     return {
         "status": "ok",
         "version": settings.APP_VERSION,
         "environment": settings.ENVIRONMENT,
-        "ai_engine": "initializing",
-        "blockchain": "pending",
+        "ai_engine": "ready" if agents_ready else "degraded",
+        "agents_ready": agents_ready,
+        "blockchain": "disabled" if not settings.GNO_ENABLED else "configured_unverified",
+        "blockchain_enabled": settings.GNO_ENABLED,
+        "chain_verification": "not_verified",
         "database": "sqlite"
     }
 
