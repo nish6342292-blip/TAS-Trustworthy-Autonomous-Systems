@@ -11,7 +11,8 @@ type ChainStatus = { configured?: boolean; reachable?: boolean; chain_id?: strin
 type EventLine = { at: string; label: string; detail: string }
 type ResearchSource = { source_id: string; title: string; url: string; content?: string; snippet?: string; retrieval_status?: string; relevance_score?: number; source_type?: string; error?: string }
 const API = import.meta.env.VITE_API_BASE_URL || ''
-async function get<T>(path: string): Promise<T> { const response = await fetch(API + path); if (!response.ok) throw new Error('API ' + response.status); return response.json() as Promise<T> }
+async function get<T>(path: string): Promise<T> { const response = await fetch(API + path); const body = await response.json().catch(() => null); if (!response.ok) throw new Error((body && typeof body === 'object' && 'detail' in body ? String(body.detail) : 'API ' + response.status)); return body as T }
+function asArray<T>(value: unknown): T[] { if (Array.isArray(value)) return value as T[]; if (value && typeof value === 'object' && 'value' in value && Array.isArray((value as { value?: unknown }).value)) return (value as { value: T[] }).value; if (value && typeof value === 'object' && 'items' in value && Array.isArray((value as { items?: unknown }).items)) return (value as { items: T[] }).items; return [] }
 function useShaWorker() {
   const worker = useRef<Worker | null>(null)
   const pending = useRef(new Map<string, (value: string) => void>())
@@ -88,9 +89,10 @@ export default function TASCommandCentre() {
   const addEvent = useCallback((label: string, detail: string) => setEvents(current => [{ at: new Date().toLocaleTimeString(), label, detail }, ...current].slice(0, 24)), [])
   const refresh = useCallback(async () => {
     try {
-      const [h, a, c, inv] = await Promise.all([get<Health>('/health'), get<AgentStatus>('/api/agents/status'), get<ChainStatus>('/api/chain/status'), get<Investigation[]>('/api/investigations')])
-      setHealth(h); setAgents(a); setChain(c); setInvestigations(Array.isArray(inv) ? inv : [])
-      const groups = await Promise.all((Array.isArray(inv) ? inv : []).map(item => get<Evidence[]>('/api/investigations/' + encodeURIComponent(item.investigation_id) + '/evidence').catch(() => [])))
+      const [h, a, c, invResponse] = await Promise.all([get<Health>('/health'), get<AgentStatus>('/api/agents/status'), get<ChainStatus>('/api/chain/status'), get<unknown>('/api/investigations')])
+      const inv = asArray<Investigation>(invResponse)
+      setHealth(h); setAgents(a); setChain(c); setInvestigations(inv)
+      const groups = await Promise.all(inv.map(item => get<unknown>('/api/investigations/' + encodeURIComponent(item.investigation_id) + '/evidence').then(value => asArray<Evidence>(value)).catch(() => [])))
       const all = groups.flat()
       setEvidence(all)
       if (!selected && all[0]) setSelected(all[0].evidence_id)
@@ -133,17 +135,20 @@ export default function TASCommandCentre() {
     setPreserveBusy(true); setPreserveMessage(''); setResearchError('')
     const investigationId = 'INV-' + crypto.randomUUID()
     let saved = 0; let fingerprinted = 0
+    let stage = 'creating investigation'
     try {
       const createResponse = await fetch(API + '/api/investigations', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ investigation_id: investigationId, title: question.trim().slice(0, 490) || 'TAS research investigation', research_question: question.trim() }) })
       const createBody = await createResponse.json()
       if (!createResponse.ok) throw new Error(createBody.detail || 'Could not create investigation')
       for (const source of chosen) {
+        stage = 'saving evidence from ' + (source.title || source.source_id)
         const sourceText = (source.content || '').slice(0, 10000)
         const claim = (source.title || source.snippet || 'Research source').slice(0, 3000)
         const evidenceResponse = await fetch(API + '/api/evidence', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ investigation_id: investigationId, claim, source_url: source.url, source_text: sourceText }) })
         const evidenceBody = await evidenceResponse.json()
         if (!evidenceResponse.ok) throw new Error(evidenceBody.detail || 'Evidence preservation failed')
         saved++
+        stage = 'fingerprinting evidence ' + evidenceBody.evidence_id
         const fingerprintPayload = { evidence_id: evidenceBody.evidence_id, investigation_id: evidenceBody.investigation_id, claim: evidenceBody.claim, source_url: evidenceBody.source_url, source_text: evidenceBody.source_text }
         const verifyResponse = await fetch(API + '/api/verification', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ evidence: fingerprintPayload }) })
         const verifyBody = await verifyResponse.json()
@@ -154,7 +159,7 @@ export default function TASCommandCentre() {
       addEvent('PRESERVE', saved + ' source(s) saved to SQLite; ' + fingerprinted + ' fingerprint(s) stored')
       await refresh()
     } catch (error) {
-      setPreserveMessage('Partial result: ' + saved + ' evidence record(s) saved and ' + fingerprinted + ' fingerprint(s) stored. ' + (error instanceof Error ? error.message : 'Preservation failed'))
+      setPreserveMessage('Preservation stopped while ' + stage + '. Saved ' + saved + ' evidence record(s) and stored ' + fingerprinted + ' fingerprint(s). ' + (error instanceof Error ? error.message : 'Unknown error'))
       addEvent('PRESERVE', 'Preservation stopped after ' + saved + ' saved record(s)')
       await refresh()
     } finally { setPreserveBusy(false) }
